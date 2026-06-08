@@ -191,7 +191,7 @@ class FileEditTool(BaseTool):
 
         output_parts = [
             f"Edited file: {file_path}",
-            f"Replaced 1 occurrence",
+            "Replaced 1 occurrence",
             "",
             "Diff:",
             diff_text if diff_text else "(no visible diff — replacement may be identical)",

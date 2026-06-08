@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-
 from c3.core.conversation import Conversation
 from c3.core.message import Message, MessageRole, ToolCall
 from c3.tools.result import ToolResult

@@ -12,8 +12,11 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import ClassVar
+from typing import TYPE_CHECKING
 from uuid import uuid4
+
+if TYPE_CHECKING:
+    from c3.tools.result import ToolResult
 
 from c3.core.errors import EngineStateError
 from c3.core.message import ToolCall
@@ -123,6 +126,7 @@ class TurnState:
 
     pending_tool_calls: deque[ToolCall] = field(default_factory=deque)
     completed_tool_call_ids: set[str] = field(default_factory=set)
+    tool_results: list[ToolResult] = field(default_factory=list)
 
     # ── Error Tracking ───────────────────────────────────────
 

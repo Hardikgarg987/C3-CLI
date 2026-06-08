@@ -195,7 +195,7 @@ class ToolExecutionPipeline:
                 timeout=tool.timeout_seconds,
             )
             return result
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.error(
                 "Tool '%s' timed out after %.1fs",
                 tool.name,

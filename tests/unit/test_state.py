@@ -30,6 +30,7 @@ def test_turn_state_budget() -> None:
     assert not turn.budget_exhausted
     assert turn.tool_calls_remaining == 5
     assert turn.llm_rounds_remaining == 3
+    assert turn.tool_results == []
 
     turn.record_tool_call()
     assert turn.tool_calls_made == 1

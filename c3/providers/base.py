@@ -10,8 +10,9 @@ Design:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from c3.core.message import Message, ToolCall
 

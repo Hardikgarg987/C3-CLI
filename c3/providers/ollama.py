@@ -47,13 +47,18 @@ class OllamaProvider(BaseProvider):
         host: str = "http://localhost:11434",
         context_window: int = _DEFAULT_CONTEXT_WINDOW,
         timeout: float = 120.0,
+        api_key: str | None = None,
     ) -> None:
         self._model = model
         self._host = host.rstrip("/")
         self._context_window = context_window
         self._timeout = timeout
+        headers = {}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         self._client = httpx.AsyncClient(
             base_url=self._host,
+            headers=headers,
             timeout=httpx.Timeout(self._timeout, connect=10.0),
         )
 
@@ -105,26 +110,39 @@ class OllamaProvider(BaseProvider):
         try:
             # Check Ollama is running
             response = await self._client.get("/api/tags")
-            if response.status_code != 200:
-                return False
+            if response.status_code == 200:
+                # Check if our model is available
+                data = response.json()
+                available_models = [m.get("name", "") for m in data.get("models", [])]
 
-            # Check if our model is available
-            data = response.json()
-            available_models = [m.get("name", "") for m in data.get("models", [])]
+                # Ollama model names can include tags (e.g., "qwen2.5-coder:latest")
+                model_found = any(
+                    self._model in model_name for model_name in available_models
+                )
 
-            # Ollama model names can include tags (e.g., "qwen2.5-coder:latest")
-            model_found = any(
-                self._model in model_name for model_name in available_models
-            )
+                if model_found:
+                    return True
 
-            if not model_found:
+                # If an API key is set, we might be using a cloud provider whose tags endpoint
+                # does not list all available cloud models. In this case, we assume the model
+                # is available if we got a 200 from the tags endpoint.
+                if "Authorization" in self._client.headers:
+                    return True
+
                 logger.warning(
                     "Model '%s' not found in Ollama. Available: %s",
                     self._model,
                     available_models,
                 )
+                return False
 
-            return model_found
+            # If api_key is set and we get a different status code (like 404 for /api/tags),
+            # let's try a simple GET to base url "/" to see if the host is reachable.
+            if "Authorization" in self._client.headers:
+                resp = await self._client.get("/")
+                return resp.status_code in (200, 404, 401)
+
+            return False
 
         except (httpx.ConnectError, httpx.TimeoutException):
             return False

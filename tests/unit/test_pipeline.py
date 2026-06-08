@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-from pathlib import Path
 
 from c3.core.events import EventBus
 from c3.core.message import ToolCall

@@ -40,6 +40,7 @@ def create_provider(settings: C3Settings) -> BaseProvider:
             model=settings.model,
             host=settings.ollama_host,
             context_window=settings.max_context_tokens,
+            api_key=settings.ollama_api_key,
         )
 
     elif provider_name == "anthropic":

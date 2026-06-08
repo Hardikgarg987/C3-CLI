@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
 
 from c3.config.settings import C3Settings
 from c3.context.manager import ContextManager
@@ -33,7 +32,6 @@ from c3.core.errors import (
     ProviderRateLimitError,
 )
 from c3.core.events import EngineEvent, EventBus
-from c3.core.message import ToolCall
 from c3.core.pipeline import ToolExecutionPipeline
 from c3.core.state import EngineState, TurnState
 from c3.permissions.manager import PermissionManager

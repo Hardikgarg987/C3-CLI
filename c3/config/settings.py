@@ -65,6 +65,10 @@ class C3Settings(BaseSettings):
         default=DEFAULT_OLLAMA_HOST,
         description="Ollama API host URL",
     )
+    ollama_api_key: str | None = Field(
+        default=None,
+        description="Ollama API key (optional for cloud endpoints)",
+    )
 
     # ── API Keys (optional, for non-Ollama providers) ────────
 

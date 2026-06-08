@@ -83,7 +83,6 @@ async def compact_conversation(
         CompactionResult with metrics about what happened.
     """
     from c3.context.tokenizer import count_message_tokens
-    from c3.providers.base import BaseProvider
 
     provider = provider  # type: BaseProvider  # type: ignore[assignment]
 

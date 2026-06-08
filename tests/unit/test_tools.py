@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import pytest
 from pathlib import Path
 
+import pytest
+
+from c3.tools.file_edit import FileEditTool
 from c3.tools.file_read import FileReadTool
 from c3.tools.file_write import FileWriteTool
-from c3.tools.file_edit import FileEditTool
-from c3.tools.result import ToolResult
 
 
 @pytest.mark.asyncio

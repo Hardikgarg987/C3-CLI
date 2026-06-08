@@ -15,8 +15,6 @@ from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
 from rich.panel import Panel
-from rich.spinner import Spinner
-from rich.text import Text
 
 from c3.cli.theme import C3_THEME
 from c3.core.events import EngineEvent, EventBus
