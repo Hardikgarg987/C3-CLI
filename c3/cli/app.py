@@ -1,0 +1,332 @@
+"""
+C3 Application — the main CLI application that ties everything together.
+
+This is the top-level orchestrator that:
+1. Initializes all subsystems (config → provider → tools → engine)
+2. Runs the REPL loop (prompt → engine → render)
+3. Handles slash commands
+4. Manages the session lifecycle
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import sys
+import time
+from pathlib import Path
+
+from rich.console import Console
+
+from c3 import __version__
+from c3.cli.input_handler import InputType, get_help_text, parse_input
+from c3.cli.renderer import Renderer
+from c3.cli.theme import C3_THEME, GOODBYE_TEXT, LOGO, WELCOME_TEXT
+from c3.config.loader import load_settings
+from c3.config.settings import C3Settings
+from c3.context.manager import ContextManager
+from c3.context.project_memory import build_system_prompt, load_project_memory
+from c3.core.conversation import Conversation
+from c3.core.engine import AgentEngine
+from c3.core.events import EventBus
+from c3.permissions.manager import PermissionManager
+from c3.permissions.policy import PermissionPolicy
+from c3.providers.registry import create_provider
+from c3.tools.registry import create_default_registry
+
+logger = logging.getLogger(__name__)
+
+
+class C3App:
+    """
+    The main C3 application.
+
+    Initializes all subsystems, runs the REPL, and manages
+    the session lifecycle.
+    """
+
+    def __init__(self) -> None:
+        self._console = Console(theme=C3_THEME)
+        self._project_root = Path.cwd()
+
+        # These are initialized in _setup()
+        self._settings: C3Settings | None = None
+        self._engine: AgentEngine | None = None
+        self._renderer: Renderer | None = None
+        self._event_bus: EventBus | None = None
+
+        # Interrupt handling
+        self._interrupt_count = 0
+        self._last_interrupt_time = 0.0
+
+    async def run(self) -> None:
+        """Main entry point — setup, welcome, then REPL loop."""
+        try:
+            await self._setup()
+            self._show_welcome()
+            await self._repl_loop()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            await self._shutdown()
+
+    # ── Setup ────────────────────────────────────────────────
+
+    async def _setup(self) -> None:
+        """Initialize all subsystems."""
+        # Load config
+        self._settings = load_settings(project_root=self._project_root)
+
+        # Setup logging
+        self._setup_logging()
+
+        # Create event bus (first — everything else uses it)
+        self._event_bus = EventBus()
+
+        # Create provider
+        provider = create_provider(self._settings)
+
+        # Health check
+        self._console.print("[dim]Connecting to LLM...[/dim]", end=" ")
+        is_healthy = await provider.health_check()
+        if is_healthy:
+            self._console.print("[success]✓[/success]")
+        else:
+            self._console.print("[warning]⚠ Model may not be available[/warning]")
+            self._console.print(
+                f"[dim]Make sure Ollama is running and '{self._settings.model}' "
+                f"is pulled: ollama pull {self._settings.model}[/dim]"
+            )
+
+        # Create tool registry
+        tool_registry = create_default_registry()
+
+        # Create permission system
+        policy = PermissionPolicy(mode=self._settings.permission_mode)
+        permission_manager = PermissionManager(
+            policy=policy,
+            console=self._console,
+        )
+
+        # Create context manager
+        context_manager = ContextManager(self._settings)
+
+        # Create the engine
+        self._engine = AgentEngine(
+            provider=provider,
+            tool_registry=tool_registry,
+            permission_manager=permission_manager,
+            context_manager=context_manager,
+            event_bus=self._event_bus,
+            settings=self._settings,
+        )
+
+        # Initialize conversation with system prompt
+        project_memory = load_project_memory(
+            self._project_root,
+            self._settings.project_memory_file,
+        )
+        system_prompt = build_system_prompt(
+            project_memory=project_memory,
+            project_root=self._project_root,
+        )
+        conversation = Conversation(system_prompt=system_prompt)
+        self._engine.set_conversation(conversation)
+
+        # Create renderer (subscribes to events)
+        self._renderer = Renderer(self._event_bus, self._console)
+
+        # Setup interrupt handler
+        self._setup_interrupt_handler()
+
+        logger.info(
+            "C3 initialized: provider=%s, model=%s, tools=%s",
+            self._settings.provider,
+            self._settings.model,
+            tool_registry.tool_names,
+        )
+
+    def _setup_logging(self) -> None:
+        """Configure logging based on settings."""
+        assert self._settings is not None
+
+        log_dir = self._settings.log_dir
+        log_dir.mkdir(parents=True, exist_ok=True)
+
+        # File handler for detailed logs
+        log_file = log_dir / "c3.log"
+        file_handler = logging.FileHandler(log_file, encoding="utf-8")
+        file_handler.setLevel(logging.DEBUG)
+        file_handler.setFormatter(
+            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+        )
+
+        # Configure root logger
+        root_logger = logging.getLogger("c3")
+        root_logger.setLevel(logging.DEBUG)
+        root_logger.addHandler(file_handler)
+
+    def _setup_interrupt_handler(self) -> None:
+        """
+        Setup Ctrl+C handler.
+
+        First Ctrl+C: graceful interrupt (stop current tool)
+        Second Ctrl+C within 2s: force stop
+        Third Ctrl+C: exit
+        """
+
+        def handler(sig: int, frame: object) -> None:
+            now = time.monotonic()
+            if now - self._last_interrupt_time < 2.0:
+                self._interrupt_count += 1
+            else:
+                self._interrupt_count = 1
+            self._last_interrupt_time = now
+
+            if self._interrupt_count >= 3:
+                self._console.print("\n[dim]Force exiting...[/dim]")
+                sys.exit(130)
+            elif self._interrupt_count == 2:
+                self._console.print("\n[warning]Force stopping turn...[/warning]")
+                if self._engine:
+                    self._engine.interrupt()
+            else:
+                if self._engine:
+                    self._engine.interrupt()
+
+        signal.signal(signal.SIGINT, handler)
+
+    # ── Welcome ──────────────────────────────────────────────
+
+    def _show_welcome(self) -> None:
+        """Display the welcome banner."""
+        assert self._settings is not None
+
+        self._console.print(LOGO, style="brand", highlight=False)
+        self._console.print(
+            WELCOME_TEXT.format(
+                version=__version__,
+                model=self._settings.model,
+                provider=self._settings.provider,
+            )
+        )
+        self._console.print()
+
+    # ── REPL Loop ────────────────────────────────────────────
+
+    async def _repl_loop(self) -> None:
+        """The main read-eval-print loop."""
+        assert self._engine is not None
+        assert self._settings is not None
+
+        while True:
+            try:
+                # Get user input
+                raw_input = await asyncio.get_event_loop().run_in_executor(
+                    None, self._get_input
+                )
+
+                # Parse input
+                parsed = parse_input(raw_input)
+
+                if parsed.input_type == InputType.EMPTY:
+                    continue
+
+                elif parsed.input_type == InputType.COMMAND:
+                    should_quit = await self._handle_command(parsed.content, parsed.args)
+                    if should_quit:
+                        break
+
+                elif parsed.input_type == InputType.TEXT:
+                    # Reset interrupt count for new turns
+                    self._interrupt_count = 0
+                    # Run the engine
+                    await self._engine.run_turn(parsed.content)
+
+            except EOFError:
+                break
+            except KeyboardInterrupt:
+                # Handled by signal handler, but just in case
+                continue
+
+    def _get_input(self) -> str:
+        """Get user input with a styled prompt."""
+        try:
+            return input("\n❯ ")
+        except (EOFError, KeyboardInterrupt):
+            raise
+
+    # ── Command Handling ─────────────────────────────────────
+
+    async def _handle_command(self, command: str, args: list[str]) -> bool:
+        """
+        Handle a slash command.
+
+        Returns True if the app should quit.
+        """
+        assert self._engine is not None
+        assert self._settings is not None
+
+        if command in ("/quit", "/exit"):
+            return True
+
+        elif command == "/help":
+            self._console.print(get_help_text())
+
+        elif command == "/compact":
+            self._console.print("[info]Triggering manual compaction...[/info]")
+            result = await self._engine._context.compact(
+                conversation=self._engine.conversation,
+                provider=self._engine._provider,
+            )
+            self._console.print(
+                f"[success]✓ Compacted:[/success] "
+                f"{result.messages_removed} messages → 1 summary "
+                f"({result.savings_percentage:.1f}% savings)"
+            )
+
+        elif command == "/clear":
+            self._engine.conversation.clear()
+            self._console.print("[info]Conversation cleared.[/info]")
+
+        elif command == "/context":
+            usage = self._engine._context.get_usage(self._engine.conversation)
+            msg_count = self._engine.conversation.message_count
+            self._console.print(
+                f"[info]Context usage:[/info] "
+                f"{usage.used_tokens:,}/{usage.max_tokens:,} tokens "
+                f"({usage.percentage:.1%}) · "
+                f"{msg_count} messages"
+            )
+
+        elif command == "/model":
+            if args:
+                self._console.print(
+                    "[warning]Changing models at runtime is not yet supported.[/warning]"
+                )
+            else:
+                self._console.print(
+                    f"[info]Model:[/info] {self._settings.model} "
+                    f"via {self._settings.provider}"
+                )
+
+        else:
+            self._console.print(
+                f"[warning]Unknown command:[/warning] {command}\n"
+                f"[dim]Type /help for available commands.[/dim]"
+            )
+
+        return False
+
+    # ── Shutdown ─────────────────────────────────────────────
+
+    async def _shutdown(self) -> None:
+        """Clean shutdown — close connections, save state."""
+        self._console.print(GOODBYE_TEXT)
+
+        # Close the provider's HTTP client
+        if self._engine and hasattr(self._engine._provider, "close"):
+            await self._engine._provider.close()
+
+        logger.info("C3 shutdown complete")
