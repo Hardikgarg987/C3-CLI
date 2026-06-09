@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Basic To‑Do List</title>
+    <style>
+        body {font-family: Arial, sans-serif; margin: 2rem;}
+        #todo-list {
+            list-style: none;
+            padding: 0;
+            max-width: 500px;
+            margin: 1rem auto;
+            background: #f9f9f9;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        #todo-list li {
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        #todo-list li:last-child {
+            border-bottom: none;
+        }
+        button {
+            margin-left: 0.75rem;
+            font-size: 0.9rem;
+            padding: 4px 8px;
+            border: none;
+            border-radius: 3px;
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .completed {
+            text-decoration: line-through;
+            color: #777;
+        }
+    </style>
+</head>
+<body>
+    <h1>To‑Do List</h1>
+    <input id="new-todo" type="text" placeholder="Add a new task" />
+    <button id="add-btn">Add</button>
+    <ul id="todo-list"></ul>
+
+    <script>
+        const STORAGE_KEY = 'c3TodoItems';
+        const input = document.getElementById('new-todo');
+        const addBtn = document.getElementById('add-btn');
+        const list = document.getElementById('todo-list');
+
+        function loadTodos() {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            return raw ? JSON.parse(raw) : [];
+        }
+
+        function saveTodos(todos) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+        }
+
+        function renderTodos() {
+            const todos = loadTodos();
+            list.innerHTML = '';
+            todos.forEach((todo, idx) => {
+                const li = document.createElement('li');
+                li.textContent = todo.text;
+                li.className = todo.completed ? 'completed' : '';
+
+                const toggle = document.createElement('button');
+                toggle.textContent = todo.completed ? 'Undo' : 'Done';
+                toggle.addEventListener('click', () => {
+                    todo.completed = !todo.completed;
+                    saveTodos(todos);
+                    renderTodos();
+                });
+
+                const remove = document.createElement('button');
+                remove.textContent = 'X';
+                remove.addEventListener('click', () => {
+                    todos.splice(idx, 1);
+                    saveTodos(todos);
+                    renderTodos();
+                });
+
+                li.appendChild(toggle);
+                li.appendChild(remove);
+                list.appendChild(li);
+            });
+        }
+
+        addBtn.addEventListener('click', () => {
+            const text = input.value.trim();
+            if (!text) return;
+            const todos = loadTodos();
+            todos.push({text, completed: false});
+            saveTodos(todos);
+            input.value = '';
+            renderTodos();
+        });
+
+        // Init
+        renderTodos();
+    </script>
+</body>
+</html>

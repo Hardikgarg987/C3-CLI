@@ -103,9 +103,11 @@ def create_default_registry() -> ToolRegistry:
     This is the standard way to get a fully-loaded registry.
     New tools are added here as they are implemented.
     """
+    from c3.tools.dir_list import DirectoryListTool
     from c3.tools.file_edit import FileEditTool
     from c3.tools.file_read import FileReadTool
     from c3.tools.file_write import FileWriteTool
+    from c3.tools.grep_search import GrepSearchTool
 
     registry = ToolRegistry()
 
@@ -114,5 +116,10 @@ def create_default_registry() -> ToolRegistry:
     registry.register(FileWriteTool())
     registry.register(FileEditTool())
 
+    # V1 tools — navigation and search
+    registry.register(DirectoryListTool())
+    registry.register(GrepSearchTool())
+
     logger.info("Tool registry initialized with %d tools: %s", registry.tool_count, registry.tool_names)
     return registry
+

@@ -25,7 +25,8 @@ async def test_file_write_and_read(tmp_path: Path) -> None:
     # 2. Read file
     read_res = await read_tool.execute(file_path=str(file_path))
     assert read_res.success
-    assert "Total lines: 3" in read_res.output
+    assert "Lines: 3" in read_res.output
+    assert "1|Hello, world!" in read_res.output
     assert "Hello, world!" in read_res.output
     assert "Line three." in read_res.output
 

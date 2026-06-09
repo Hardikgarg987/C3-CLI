@@ -1,5 +1,11 @@
 """
-File read tool — reads file contents with optional line range.
+File read tool — reads file contents with metadata and code awareness.
+
+Design:
+- Inverted binary detection: assume binary unless proven text.
+- Rich metadata header: language, size, encoding, modification time.
+- Encoding fallback is visible — the LLM knows when it's seeing latin-1.
+- Compact line number format to minimize token waste.
 
 Security:
 - Validates the file exists and is a text file
@@ -10,12 +16,17 @@ Security:
 from __future__ import annotations
 
 import logging
-import mimetypes
 from pathlib import Path
 from typing import Any
 
 from c3.permissions.types import PermissionLevel
 from c3.tools.base import BaseTool
+from c3.tools.file_utils import (
+    detect_language,
+    format_mtime,
+    human_readable_size,
+    is_text_file,
+)
 from c3.tools.result import ToolResult
 
 logger = logging.getLogger(__name__)
@@ -34,7 +45,8 @@ class FileReadTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Read the contents of a file. Returns the file content with line numbers. "
+            "Read the contents of a file. Returns the file content with line numbers "
+            "and metadata (language, size, encoding). "
             "Optionally specify start_line and end_line to read a specific range. "
             "Line numbers are 1-indexed."
         )
@@ -106,32 +118,37 @@ class FileReadTool(BaseTool):
         file_size = file_path.stat().st_size
         if file_size > _MAX_FILE_SIZE:
             return ToolResult.fail(
-                error=f"File too large: {file_size:,} bytes (max: {_MAX_FILE_SIZE:,})",
+                error=f"File too large: {human_readable_size(file_size)} (max: {human_readable_size(_MAX_FILE_SIZE)})",
                 tool_name=self.name,
             )
 
-        # Check if it's a text file
-        mime_type, _ = mimetypes.guess_type(str(file_path))
-        if mime_type and not mime_type.startswith("text") and mime_type != "application/json":
-            # Try to detect binary files
-            try:
-                with open(file_path, "rb") as f:
-                    chunk = f.read(1024)
-                    if b"\x00" in chunk:
-                        return ToolResult.fail(
-                            error=f"Binary file detected: {file_path} (mime: {mime_type})",
-                            tool_name=self.name,
-                        )
-            except Exception:
-                pass  # If we can't check, try reading anyway
+        # Binary detection — inverted logic (assume binary unless proven text)
+        if not is_text_file(file_path):
+            lang = detect_language(file_path)
+            return ToolResult.fail(
+                error=(
+                    f"Binary file detected: {file_path}\n"
+                    f"Type: {lang} | Size: {human_readable_size(file_size)}\n"
+                    f"Binary files cannot be read as text."
+                ),
+                tool_name=self.name,
+            )
 
         # ── Read the file ────────────────────────────────────
+
+        encoding_used = "utf-8"
+        encoding_note = ""
 
         try:
             content = file_path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             try:
                 content = file_path.read_text(encoding="latin-1")
+                encoding_used = "latin-1 (UTF-8 fallback)"
+                encoding_note = "\n⚠ File was read using latin-1 fallback. Content may contain encoding artifacts."
+                logger.warning(
+                    "UTF-8 decode failed for %s, fell back to latin-1", file_path
+                )
             except Exception as e:
                 return ToolResult.fail(
                     error=f"Cannot read file (encoding error): {e}",
@@ -164,19 +181,37 @@ class FileReadTool(BaseTool):
         else:
             line_offset = 1
 
-        # ── Format output with line numbers ──────────────────
+        # ── Build metadata header ────────────────────────────
+
+        language = detect_language(file_path)
+        modified = format_mtime(file_path)
+
+        header_parts = [
+            f"File: {file_path}",
+            f"Language: {language}",
+            f"Lines: {total_lines} | Size: {human_readable_size(file_size)} | Encoding: {encoding_used}",
+            f"Modified: {modified}",
+        ]
+
+        if start_line is not None or end_line is not None:
+            header_parts.append(
+                f"Showing: {line_offset}-{line_offset + len(lines) - 1}"
+            )
+
+        # ── Format output with compact line numbers ──────────
 
         numbered_lines = []
         for i, line in enumerate(lines, start=line_offset):
-            numbered_lines.append(f"{i:>4}: {line}")
+            numbered_lines.append(f"{i}|{line}")
 
         output_parts = [
-            f"File: {file_path}",
-            f"Total lines: {total_lines}",
-            f"Showing lines {line_offset}-{line_offset + len(lines) - 1}",
+            *header_parts,
             "",
             *numbered_lines,
         ]
+
+        if encoding_note:
+            output_parts.append(encoding_note)
 
         return ToolResult.ok(
             output="\n".join(output_parts),
