@@ -52,7 +52,7 @@ class GrepSearchTool(BaseTool):
 
     @property
     def permission_level(self) -> PermissionLevel:
-        return PermissionLevel.REQUIRES_APPROVAL
+        return PermissionLevel.READ_ONLY
 
     @property
     def timeout_seconds(self) -> float:

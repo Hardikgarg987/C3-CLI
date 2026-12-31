@@ -14,6 +14,7 @@ from typing import Any
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 
 from c3.cli.theme import C3_THEME
@@ -71,7 +72,7 @@ class Renderer:
         token = data.get("token", "") if data else ""
         self._streaming_text += token
         # Print token directly for real-time streaming
-        self._console.print(token, end="", highlight=False)
+        self._console.print(token, end="", highlight=False, markup=False, emoji=False)
 
     def _on_stream_end(self, data: Any) -> None:
         """LLM finished generating."""
@@ -101,12 +102,15 @@ class Renderer:
         tool_name = data.get("tool_name", "?") if data else "?"
         error = data.get("error", "Unknown error") if data else "Unknown error"
         self._console.print(
-            f"  [error]✗ {tool_name}[/error] [dim]{error}[/dim]"
+            f"  [error]✗ {tool_name}[/error] [dim]{escape(str(error))}[/dim]"
         )
 
     def _on_tool_denied(self, data: Any) -> None:
         """User denied permission for a tool."""
         tool_name = data.get("tool_name", "?") if data else "?"
+        if tool_name in {"file_write", "file_edit"}:
+            self._console.print("Write declined. That change was not applied. Turn stopped.", style="warning")
+            return
         self._console.print(
             f"  [warning]⊘ {tool_name}[/warning] [dim]permission denied[/dim]"
         )
@@ -122,6 +126,9 @@ class Renderer:
     def _on_compaction_complete(self, data: Any) -> None:
         """Context compaction finished."""
         if data:
+            if not data.get("messages_removed"):
+                self._console.print("No summary created. Conversation unchanged.")
+                return
             savings = data.get("savings_pct", 0)
             self._console.print(
                 f"[success]✓ Compaction complete[/success] "
@@ -136,9 +143,9 @@ class Renderer:
             error = data.get("error", "Unknown error")
             retryable = data.get("retryable", False)
             if retryable:
-                self._console.print(f"[warning]⚠ {error}[/warning]")
+                self._console.print(f"[warning]⚠ {escape(str(error))}[/warning]")
             else:
-                self._console.print(f"[error]✗ {error}[/error]")
+                self._console.print(f"[error]✗ {escape(str(error))}[/error]")
 
     def _on_budget_warning(self, data: Any) -> None:
         """Turn budget is exhausted."""

@@ -16,8 +16,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from c3.core.conversation import Conversation
+if TYPE_CHECKING:
+    from c3.core.conversation import Conversation
+    from c3.providers.base import BaseProvider
+
 from c3.core.message import Message, MessageRole
 
 logger = logging.getLogger(__name__)
@@ -62,7 +66,7 @@ CONVERSATION TO SUMMARIZE:
 
 async def compact_conversation(
     conversation: Conversation,
-    provider: object,  # BaseProvider — using object to avoid circular import
+    provider: BaseProvider,
     preserve_recent: int = 6,
 ) -> CompactionResult:
     """
@@ -84,7 +88,6 @@ async def compact_conversation(
     """
     from c3.context.tokenizer import count_message_tokens
 
-    provider = provider  # type: BaseProvider  # type: ignore[assignment]
 
     messages = conversation.get_messages()
 
@@ -108,8 +111,11 @@ async def compact_conversation(
         start_idx = 1
 
     # Recent messages to preserve
-    recent_messages = messages[-preserve_recent:]
-    messages_to_summarize = messages[start_idx : -preserve_recent]
+    boundary = len(messages) - max(1, preserve_recent)
+    while boundary > start_idx and messages[boundary].role == MessageRole.TOOL:
+        boundary -= 1
+    recent_messages = messages[boundary:]
+    messages_to_summarize = messages[start_idx:boundary]
 
     if not messages_to_summarize:
         logger.debug("No messages to summarize")
@@ -138,7 +144,7 @@ async def compact_conversation(
     summary_prompt = _COMPACTION_PROMPT.format(conversation_text=conversation_text)
 
     try:
-        response = await provider.chat(  # type: ignore[union-attr]
+        response = await provider.chat(
             messages=[
                 Message.system(
                     "You are a conversation summarizer. Be concise but preserve all important details."
@@ -147,13 +153,12 @@ async def compact_conversation(
             ],
             tools=None,  # No tool use during compaction
         )
-        summary_text = response.text or "[Compaction failed — no summary generated]"
-    except Exception as e:
-        logger.error("Compaction failed: %s", e)
-        summary_text = (
-            f"[Compaction failed: {e}]\n"
-            "Previous conversation context was lost due to a summarization error."
-        )
+        summary_text = (response.text or "").strip()
+        if not summary_text:
+            raise ValueError("Empty summary")
+    except Exception:
+        logger.warning("Summary unavailable. Preserving original conversation.")
+        return CompactionResult(old_tokens, old_tokens, 0, 0)
 
     # ── Build new message list ───────────────────────────────
 

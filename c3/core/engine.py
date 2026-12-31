@@ -20,23 +20,28 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
 
-from c3.config.settings import C3Settings
-from c3.context.manager import ContextManager
-from c3.core.conversation import Conversation
 from c3.core.errors import (
     EngineStateError,
     ProviderAuthError,
     ProviderConnectionError,
+    ProviderError,
     ProviderInvalidRequestError,
     ProviderRateLimitError,
 )
 from c3.core.events import EngineEvent, EventBus
 from c3.core.pipeline import ToolExecutionPipeline
 from c3.core.state import EngineState, TurnState
-from c3.permissions.manager import PermissionManager
-from c3.providers.base import BaseProvider, ProviderResponse
-from c3.tools.registry import ToolRegistry
+from c3.tools.result import ToolResult
+
+if TYPE_CHECKING:
+    from c3.config.settings import C3Settings
+    from c3.context.manager import ContextManager
+    from c3.core.conversation import Conversation
+    from c3.permissions.manager import PermissionManager
+    from c3.providers.base import BaseProvider, ProviderResponse
+    from c3.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +80,13 @@ class AgentEngine:
             permission_manager=permission_manager,
             event_bus=event_bus,
             max_output_chars=settings.tool_output_max_chars,
+            timeout_seconds=settings.tool_timeout_seconds,
         )
 
         # State machine
         self._state = EngineState.IDLE
         self._turn: TurnState | None = None
+        self._pending: asyncio.Task[str | None] | None = None
 
         # Conversation (initialized externally or lazily)
         self._conversation: Conversation | None = None
@@ -145,15 +152,23 @@ class AgentEngine:
             self.conversation.add_user(user_input)
 
             # Run the agentic loop
-            final_response = await self._agentic_loop()
+            self._pending = asyncio.create_task(self._agentic_loop())
+            try:
+                final_response = await self._pending
+            except asyncio.CancelledError:
+                if not self._turn.interrupted:
+                    raise
+                raise InterruptedError from None
+            finally:
+                self._pending = None
 
         except InterruptedError:
             self._events.emit(EngineEvent.INTERRUPT)
             self.conversation.add_assistant("[Interrupted by user]")
             logger.info("Turn interrupted by user")
 
-        except (ProviderAuthError, ProviderInvalidRequestError):
-            # Non-retryable — surface to caller
+        except ProviderError:
+            # Surface provider failures to the CLI without saving diagnostics in model context.
             self._transition(EngineState.ERROR)
             raise
 
@@ -161,8 +176,7 @@ class AgentEngine:
             self._transition(EngineState.ERROR)
             self._events.emit(EngineEvent.TURN_ERROR, {"error": str(e), "retryable": False})
             logger.exception("Unhandled error in agentic loop")
-            # Add error to conversation so the user sees it
-            self.conversation.add_assistant(f"[Error: {e}]")
+            self.conversation.add_assistant("[Turn stopped unexpectedly.]")
 
         finally:
             # Always emit turn complete and return to IDLE
@@ -182,6 +196,9 @@ class AgentEngine:
         """
         if self._turn:
             self._turn.interrupted = True
+            # Do not abandon a thread waiting for permission input.
+            if self._pending and self._state in {EngineState.AWAITING_LLM, EngineState.COMPACTING}:
+                self._pending.cancel()
             logger.info("Interrupt requested for turn %s", self._turn.turn_id)
 
     # ── The Agentic Loop ─────────────────────────────────────
@@ -226,14 +243,19 @@ class AgentEngine:
             if self._context.should_compact(self.conversation):
                 await self._do_compaction()
 
+            if self._turn.interrupted:
+                raise InterruptedError
             # ── Call LLM ─────────────────────────────────────
             self._transition(EngineState.AWAITING_LLM)
             self._turn.record_llm_round()
 
             response = await self._call_provider_with_retry()
+            if self._turn.interrupted:
+                raise InterruptedError
 
             # ── Branch: Tool calls or text response? ─────────
             if response.has_tool_calls:
+                self._events.emit(EngineEvent.LLM_STREAM_END, {"text": response.text or ""})
                 # LLM wants to call tools
                 self._events.emit(EngineEvent.LLM_TOOL_CALLS, {
                     "tool_calls": [
@@ -242,6 +264,12 @@ class AgentEngine:
                     ]
                 })
                 await self._handle_tool_calls(response)
+                if any(r.denied and r.tool_name in {"file_write", "file_edit"}
+                       for r in self._turn.tool_results):
+                    self._transition(EngineState.RESPONDING)
+                    notice = "Write declined. That change was not applied. Turn stopped."
+                    self.conversation.add_assistant(notice)
+                    return notice
                 # Loop continues — send tool results back to LLM
 
             else:
@@ -284,16 +312,18 @@ class AgentEngine:
             content=response.text,
         )
 
+        stopped = False
         # Execute each tool call
         for tool_call in response.tool_calls:
-            # Check interrupt between tool calls
-            if self._turn.interrupted:
-                raise InterruptedError("Interrupted during tool execution")
+            # Complete pending call IDs without performing work after a stop.
+            if stopped or self._turn.interrupted:
+                self.conversation.add_tool_result(ToolResult.permission_denied(
+                    tool_call_id=tool_call.id, tool_name=tool_call.name))
+                continue
 
             # Check tool budget
             if self._turn.tool_calls_made >= self._turn.max_tool_calls:
                 logger.warning("Tool call budget exhausted, skipping remaining calls")
-                from c3.tools.result import ToolResult
 
                 result = ToolResult.fail(
                     error="Tool call budget exhausted for this turn.",
@@ -304,15 +334,20 @@ class AgentEngine:
                 continue
 
             # Execute through pipeline
+            if self._state == EngineState.EXECUTING_TOOL:
+                self._transition(EngineState.TOOL_DISPATCHING)
             self._transition(EngineState.EXECUTING_TOOL)
-            result = await self._pipeline.execute(tool_call)
+            result = await self._pipeline.execute(tool_call, turn=self._turn)
             self._turn.record_tool_call()
             self._turn.tool_results.append(result)
+            stopped = result.denied and tool_call.name in {"file_edit", "file_write"}
 
             # Add result to conversation
             self.conversation.add_tool_result(result)
 
         # Back to PROCESSING for the next LLM call
+        if self._turn.interrupted:
+            raise InterruptedError
         self._transition(EngineState.PROCESSING)
 
     # ── LLM Communication ────────────────────────────────────
@@ -334,17 +369,24 @@ class AgentEngine:
         max_retries = self._settings.provider_max_retries
         base_delay = self._settings.provider_base_delay
 
+        streamed = False
+
+        def forward(token: str) -> None:
+            nonlocal streamed
+            streamed = True
+            self._on_stream_token(token)
+
         for attempt in range(max_retries + 1):
             try:
                 response = await self._provider.chat(
                     messages=messages,
                     tools=tools if tools else None,
-                    stream_callback=self._on_stream_token,
+                    stream_callback=forward,
                 )
                 return response
 
             except ProviderConnectionError as e:
-                if attempt == max_retries:
+                if streamed or attempt == max_retries:
                     raise
                 delay = base_delay * (2 ** attempt)
                 self._events.emit(EngineEvent.TURN_ERROR, {
@@ -360,7 +402,9 @@ class AgentEngine:
                 await asyncio.sleep(delay)
 
             except ProviderRateLimitError as e:
-                if attempt == max_retries:
+                if streamed or attempt == max_retries:
+                    raise
+                if e.retry_after and e.retry_after > 30:
                     raise
                 delay = e.retry_after or (base_delay * (2 ** attempt))
                 self._events.emit(EngineEvent.TURN_ERROR, {
@@ -398,6 +442,7 @@ class AgentEngine:
         )
 
         self._events.emit(EngineEvent.COMPACTION_COMPLETE, {
+            "messages_removed": result.messages_removed,
             "old_tokens": result.old_tokens,
             "new_tokens": result.new_tokens,
             "savings_pct": result.savings_percentage,

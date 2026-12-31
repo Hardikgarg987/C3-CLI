@@ -33,7 +33,7 @@ COMMANDS: dict[str, str] = {
     "/help": "Show available commands",
     "/compact": "Manually trigger conversation compaction",
     "/clear": "Clear conversation history (keeps system prompt)",
-    "/model": "Show or change the active model",
+    "/model": "Show the model or switch with /model NAME (installed local models only)",
     "/context": "Show context window usage",
     "/quit": "Exit C3",
     "/exit": "Exit C3",

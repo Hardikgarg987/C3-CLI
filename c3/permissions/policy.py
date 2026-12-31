@@ -20,11 +20,12 @@ class PermissionPolicy:
 
     Policies:
     - ask_always: Every tool call requires explicit approval (V1 default)
-    - tiered: Auto-approve reads, ask for writes/commands (future)
-    - allow_list: Use per-project allow lists (future)
+    - tiered: Auto-approve reads, ask for writes
+    - allow_list: Allow specific read tools selected in the user configuration
     """
 
-    def __init__(self, mode: str = "ask_always") -> None:
+    def __init__(self, mode: str = "ask_always", read_allow_list: str = "") -> None:
+        self._approved_reads = {name.strip() for name in read_allow_list.split(",")}
         self._mode = mode
         # Session-level overrides (tool_name → decision)
         self._session_overrides: dict[str, PermissionDecision] = {}
@@ -36,6 +37,8 @@ class PermissionPolicy:
         Returns:
             True if we should prompt the user, False if auto-approved.
         """
+        if permission_level != PermissionLevel.READ_ONLY:
+            return True
         # Check session overrides first
         if tool_name in self._session_overrides:
             override = self._session_overrides[tool_name]
@@ -53,8 +56,7 @@ class PermissionPolicy:
             return permission_level != PermissionLevel.READ_ONLY
 
         elif self._mode == "allow_list":
-            # TODO: Check per-project allow lists
-            return True
+            return tool_name not in self._approved_reads
 
         # Unknown mode — fail safe by asking
         return True

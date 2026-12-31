@@ -63,7 +63,9 @@ class EngineState(Enum):
 # Any transition not in this table is a bug and will raise.
 _VALID_TRANSITIONS: dict[EngineState, set[EngineState]] = {
     EngineState.IDLE: {EngineState.PROCESSING},
-    EngineState.PROCESSING: {EngineState.AWAITING_LLM, EngineState.ERROR},
+    EngineState.PROCESSING: {
+        EngineState.AWAITING_LLM, EngineState.COMPACTING, EngineState.RESPONDING, EngineState.ERROR
+    },
     EngineState.AWAITING_LLM: {EngineState.TOOL_DISPATCHING, EngineState.RESPONDING, EngineState.ERROR},
     EngineState.TOOL_DISPATCHING: {
         EngineState.AWAITING_PERMISSION,
