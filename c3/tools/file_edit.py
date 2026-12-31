@@ -13,13 +13,14 @@ Design:
 
 from __future__ import annotations
 
-import difflib
 import logging
 from pathlib import Path
 from typing import Any
 
+from c3.core.errors import SecurityError
 from c3.permissions.types import PermissionLevel
 from c3.tools.base import BaseTool
+from c3.tools.changes import prepare
 from c3.tools.result import ToolResult
 
 logger = logging.getLogger(__name__)
@@ -101,101 +102,12 @@ class FileEditTool(BaseTool):
         )
 
     async def execute(self, **params: Any) -> ToolResult:
-        file_path_str: str = params["file_path"]
-        target_content: str = params["target_content"]
-        replacement_content: str = params["replacement_content"]
-
-        file_path = Path(file_path_str).resolve()
-
-        # ── Validation ───────────────────────────────────────
-
-        if not file_path.exists():
-            return ToolResult.fail(
-                error=f"File not found: {file_path}",
-                tool_name=self.name,
-            )
-
-        if not file_path.is_file():
-            return ToolResult.fail(
-                error=f"Not a file: {file_path}",
-                tool_name=self.name,
-            )
-
-        # ── Read current content ─────────────────────────────
-
         try:
-            original_content = file_path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            try:
-                original_content = file_path.read_text(encoding="latin-1")
-            except Exception as e:
-                return ToolResult.fail(
-                    error=f"Cannot read file: {e}",
-                    tool_name=self.name,
-                )
-
-        # ── Find the target ──────────────────────────────────
-
-        occurrence_count = original_content.count(target_content)
-
-        if occurrence_count == 0:
-            return ToolResult.fail(
-                error=(
-                    f"Target content not found in '{file_path}'.\n"
-                    f"Make sure the target matches exactly, including whitespace and indentation.\n"
-                    f"Target (first 200 chars): {target_content[:200]!r}"
-                ),
-                tool_name=self.name,
+            change = params.get("_change") or prepare(
+                Path(params["file_path"]), params, edit=True
             )
-
-        if occurrence_count > 1:
-            return ToolResult.fail(
-                error=(
-                    f"Target content found {occurrence_count} times in '{file_path}'. "
-                    f"Please use a more specific target that matches exactly once."
-                ),
-                tool_name=self.name,
-            )
-
-        # ── Perform the replacement ──────────────────────────
-
-        new_content = original_content.replace(target_content, replacement_content, 1)
-
-        # ── Generate diff ────────────────────────────────────
-
-        diff = difflib.unified_diff(
-            original_content.splitlines(keepends=True),
-            new_content.splitlines(keepends=True),
-            fromfile=f"a/{file_path.name}",
-            tofile=f"b/{file_path.name}",
-            n=3,  # Context lines
-        )
-        diff_text = "".join(diff)
-
-        # ── Write the file ───────────────────────────────────
-
-        try:
-            file_path.write_text(new_content, encoding="utf-8")
-        except PermissionError:
-            return ToolResult.fail(
-                error=f"Permission denied: cannot write to '{file_path}'",
-                tool_name=self.name,
-            )
-        except OSError as e:
-            return ToolResult.fail(
-                error=f"Cannot write to '{file_path}': {e}",
-                tool_name=self.name,
-            )
-
-        # ── Report result ────────────────────────────────────
-
-        output_parts = [
-            f"Edited file: {file_path}",
-            "Replaced 1 occurrence",
-            "",
-            "Diff:",
-            diff_text if diff_text else "(no visible diff — replacement may be identical)",
-        ]
-
-        logger.info("Edited file: %s (1 replacement)", file_path)
-        return ToolResult.ok(output="\n".join(output_parts), tool_name=self.name)
+            change.apply()
+        except (ValueError, OSError, SecurityError) as exc:
+            return ToolResult.fail(error=str(exc), tool_name=self.name)
+        output = f"Edited file: {change.path}\nReplaced 1 occurrence\nDiff:\n{change.diff}"
+        return ToolResult.ok(output=output, tool_name=self.name)

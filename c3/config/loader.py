@@ -10,10 +10,14 @@ This module is the single entry point for constructing a C3Settings object.
 from __future__ import annotations
 
 import logging
+import os
+import tomllib
 from pathlib import Path
 from typing import Any
 
 from c3.config.settings import C3Settings
+from c3.core.errors import SecurityError
+from c3.tools.paths import checked_path
 
 logger = logging.getLogger(__name__)
 
@@ -33,69 +37,43 @@ def load_settings(
     Returns:
         Fully resolved C3Settings instance.
     """
-    # Step 1: Load base settings (picks up env vars and .env file automatically)
-    settings = C3Settings()
-
-    # Step 2: Load global config file (~/.c3/config.toml) if it exists
-    global_config = _load_toml_config(settings.config_dir / "config.toml")
-    if global_config:
-        settings = _merge_config(settings, global_config)
-        logger.debug("Loaded global config from %s", settings.config_dir / "config.toml")
-
-    # Step 3: Load project-level config (.c3.toml) if it exists
+    env = {
+        key[3:].lower(): value
+        for key, value in os.environ.items()
+        if key.upper().startswith("C3_") and key[3:].lower() in C3Settings.model_fields
+    }
+    config_dir = Path(env.get("config_dir", "~/.c3")).expanduser()
+    user = _load_toml_config(config_dir / "config.toml")
+    values: dict[str, Any] = {}
     if project_root:
-        project_config = _load_toml_config(project_root / ".c3.toml")
-        if project_config:
-            settings = _merge_config(settings, project_config)
-            logger.debug("Loaded project config from %s", project_root / ".c3.toml")
+        try:
+            # Projects may suggest when to compact context, never where to send it.
+            path = checked_path(project_root, ".c3.toml", project_config=True)
+            project = _load_toml_config(path)
+            threshold = project.get("compaction_threshold")
+            if isinstance(threshold, (float, int)) and 0.5 <= threshold <= 0.95:
+                values["compaction_threshold"] = threshold
+        except SecurityError:
+            pass
+    for layer in (user, env, cli_overrides or {}):
+        # Never forward credentials across independently configured endpoints.
+        if layer.get("ollama_host") is not None or layer.get("ollama_api_key") is not None:
+            values.pop("ollama_api_key", None)
+            if layer.get("ollama_api_key") and not layer.get("ollama_host"):
+                raise ValueError("Set Ollama host and API key together in the same source.")
+        values.update(
+            {k: v for k, v in layer.items() if v is not None and k in C3Settings.model_fields}
+        )
+    values.setdefault("ollama_api_key", None)
+    return C3Settings(**values)
 
-    # Step 4: Apply CLI overrides (highest priority)
-    if cli_overrides:
-        # Filter out None values — only override explicitly set CLI args
-        overrides = {k: v for k, v in cli_overrides.items() if v is not None}
-        if overrides:
-            settings = _merge_config(settings, overrides)
-            logger.debug("Applied CLI overrides: %s", list(overrides.keys()))
 
-    # Step 5: Ensure directories exist
-    settings.config_dir.mkdir(parents=True, exist_ok=True)
-    settings.log_dir.mkdir(parents=True, exist_ok=True)
-
-    return settings
-
-
-def _load_toml_config(path: Path) -> dict[str, Any] | None:
-    """Load a TOML config file if it exists. Returns None if not found."""
-    if not path.exists():
-        return None
-
+def _load_toml_config(path: Path) -> dict[str, Any]:
     try:
-        # Python 3.11+ has tomllib in stdlib
-        import tomllib
-
-        with open(path, "rb") as f:
+        with path.open("rb") as f:
             return tomllib.load(f)
-    except ImportError:
-        # Fallback for older Python — shouldn't happen since we require 3.11+
-        logger.warning("tomllib not available, skipping config file %s", path)
-        return None
-    except Exception as e:
-        logger.warning("Failed to parse config file %s: %s", path, e)
-        return None
-
-
-def _merge_config(settings: C3Settings, overrides: dict[str, Any]) -> C3Settings:
-    """
-    Create a new C3Settings instance with overrides applied.
-
-    Only overrides fields that exist in C3Settings — ignores unknown keys.
-    """
-    current = settings.model_dump()
-
-    for key, value in overrides.items():
-        if key in current:
-            current[key] = value
-        else:
-            logger.debug("Ignoring unknown config key: %s", key)
-
-    return C3Settings(**current)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        logger.warning("Ignoring unreadable configuration.")
+        return {}

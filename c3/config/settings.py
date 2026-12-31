@@ -45,14 +45,15 @@ class C3Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="C3_",
-        env_file=".env",
-        env_file_encoding="utf-8",
+        env_file=None,
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     # ── Provider ─────────────────────────────────────────────
 
+    debug_logging: bool = False
     provider: str = Field(
         default=DEFAULT_PROVIDER,
         description="Active LLM provider (ollama | anthropic | openai_compat)",

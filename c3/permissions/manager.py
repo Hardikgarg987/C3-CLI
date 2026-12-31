@@ -58,7 +58,7 @@ class PermissionManager:
             PermissionDecision (ALLOW, DENY, or ALLOW_SESSION).
         """
         # Check policy first — maybe we don't need to ask
-        if not self._policy.should_ask(tool.name, tool.permission_level):
+        if tool.name not in {"file_write", "file_edit"} and not self._policy.should_ask(tool.name, tool.permission_level):
             return PermissionDecision.ALLOW
 
         # We need to ask the user
@@ -99,10 +99,15 @@ class PermissionManager:
         content.append(tool.name, style="bold cyan")
         content.append("\n")
         content.append("Action: ", style="bold")
-        content.append(action_desc, style="white")
+        def visible(value: str) -> str:
+            return "".join(c if c.isprintable() or c == "\n" else ascii(c)[1:-1] for c in value)
+        content.append(visible(action_desc), style="white")
+        if "_preview" in params:
+            content.append("\n\n" + visible(params["_preview"]))
+        read_only = tool.name in {"file_read", "directory_list", "grep_search"}
         content.append("\n\n")
         content.append("Allow? ", style="bold")
-        content.append("[y]es  [n]o  [a]lways (session)", style="dim")
+        content.append("[y]es  [n]o" + ("  [a]lways (session)" if read_only else ""), style="dim")
 
         panel = Panel(
             content,
@@ -115,12 +120,12 @@ class PermissionManager:
 
         # Get user input — run in executor to avoid blocking the event loop
         decision = await asyncio.get_event_loop().run_in_executor(
-            None, self._get_user_input
+            None, self._get_user_input, read_only
         )
 
         return decision
 
-    def _get_user_input(self) -> PermissionDecision:
+    def _get_user_input(self, read_only: bool) -> PermissionDecision:
         """
         Synchronous user input handler.
 
@@ -136,9 +141,9 @@ class PermissionManager:
                 return PermissionDecision.ALLOW
             elif response in ("n", "no"):
                 return PermissionDecision.DENY
-            elif response in ("a", "always"):
+            elif read_only and response in ("a", "always"):
                 return PermissionDecision.ALLOW_SESSION
             else:
                 self._console.print(
-                    "  [dim]Please enter [y]es, [n]o, or [a]lways[/dim]"
+                    "  [dim]Please choose one of the displayed options.[/dim]"
                 )

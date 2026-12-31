@@ -23,9 +23,9 @@ from c3.tools.base import BaseTool
 from c3.tools.file_utils import (
     detect_language,
     human_readable_size,
-    is_text_file,
     should_ignore_dir,
 )
+from c3.tools.paths import excluded
 from c3.tools.result import ToolResult
 
 logger = logging.getLogger(__name__)
@@ -199,7 +199,7 @@ class DirectoryListTool(BaseTool):
             return
 
         try:
-            children = sorted(dir_path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+            children = sorted((p for p in dir_path.iterdir() if not excluded(p)), key=lambda p: (not p.is_dir(), p.name.lower()))
         except PermissionError:
             logger.warning("Permission denied listing: %s", dir_path)
             return

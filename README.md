@@ -1,6 +1,6 @@
 ## C3 — AI Coding Assistant for Your Terminal
 
-C3 is a production-grade, terminal-based AI coding assistant inspired by Claude Code.
+C3 is an alpha-stage AI coding assistant for the terminal.
 It runs in your shell, understands your codebase, and helps you code faster through
 an LLM-powered agentic loop.
 
@@ -21,10 +21,10 @@ c3
 
 - 🤖 **Agentic loop** — LLM decides what tools to use, executes them, iterates
 - 📁 **File tools** — Read, write, and surgically edit files
-- 🔐 **Permission system** — Every tool call requires your approval
+- 🔐 **Permission system** — Every write requires a fresh review. Read permissions can last for the session.
 - 📦 **Context management** — Auto-compaction keeps conversations going
 - 🎨 **Rich TUI** — Syntax highlighting, streaming, and styled output
-- ⚙️ **Configurable** — TOML config, env vars, CLI args
+- ⚙️ **Configurable** — User TOML config and environment variables
 
 ### Architecture
 
@@ -70,7 +70,15 @@ export C3_PROVIDER=ollama
 
 Create a `C3.md` file in your project root to give C3 persistent
 context about your project — architecture, conventions, constraints.
-This file survives conversation compaction and is always in context.
+At startup, choose whether to include these instructions. Approved instructions survive conversation compaction.
+
+### Working safely
+
+- Start C3 in the project folder you want to share with the model. File tools stay inside that folder. Links, common credential files and selected private directories are excluded. This filter cannot recognize every secret. Use a clean working copy and check what you approve.
+- C3 ignores local `.env` files. Export settings in your shell or use the user config above. Environment variables take priority. If using an authenticated Ollama server, set the host and key together in the same source. Local Ollama needs no key. Project-level `.c3.toml` can only suggest a compaction threshold between 0.5 and 0.95.
+- Review each diff before approving. A changed file requires a new preview. Text edits preserve consistent line endings and support UTF-8 with or without BOM and a Latin-1 fallback. Mixed endings, binary data, files over 2 MB and previews over 50,000 characters are rejected. New files require a filesystem with hard link support. Keep version control or backups for undo.
+- File logging is off by default. Set `C3_DEBUG_LOGGING=true` for rotating diagnostic metadata under the user log directory. Existing logs from earlier versions are left in place.
+- These checks protect against accidental access. They do not isolate a running process from concurrent filesystem changes. Avoid running C3 in a directory controlled by another process or user.
 
 ### License
 

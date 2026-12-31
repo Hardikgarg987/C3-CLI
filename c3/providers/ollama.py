@@ -234,7 +234,7 @@ class OllamaProvider(BaseProvider):
                 try:
                     chunk = json.loads(line)
                 except json.JSONDecodeError:
-                    logger.warning("Failed to parse Ollama stream chunk: %s", line[:200])
+                    logger.warning("Failed to parse Ollama stream chunk")
                     continue
 
                 # Handle error responses
