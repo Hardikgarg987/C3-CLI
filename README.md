@@ -47,6 +47,14 @@ User Input → CLI → Engine (State Machine) → Provider (Ollama)
 | `/model`   | Show active model |
 | `/quit`    | Exit C3 |
 
+### Running a local session
+
+Use a tool-capable model for file operations. Run `ollama list` in your shell to see installed models. Inside C3, `/model` shows the current model and `/model NAME` selects an installed model on the same local server for this session. A failed switch leaves your current model active. Switching does not download weights or update your configuration.
+
+Start with a small task in a disposable folder. For example, ask C3 to read a short function, fix an arithmetic error and explain the change. Review the proposed diff and check the actual file after the turn. Declining a write stops the turn, including any remaining tool requests. Earlier approved edits stay on disk.
+
+Press Ctrl+C to stop an active generation. If a permission prompt is open, answer `n` to finish the interrupted turn. Already completed edits stay on disk. A failed summary leaves the conversation intact.
+
 ### Configuration
 
 Create `~/.c3/config.toml`:
@@ -65,6 +73,38 @@ Or use environment variables (prefixed with `C3_`):
 export C3_MODEL=qwen2.5-coder
 export C3_PROVIDER=ollama
 ```
+
+### Small local model example
+
+For a short coding task with Qwen3, install the model with `ollama pull qwen3:0.6b` and use these optional settings in your user config. The output cap is deliberately small for this smoke test. Increase it for larger changes. Leave thinking unset for models without that option.
+
+```toml
+model = "qwen3:0.6b"
+thinking = false
+max_context_tokens = 4096
+max_output_tokens = 256
+```
+
+With the development dependencies installed and local Ollama running, the optional live tests exercise an approved edit and a declined write in temporary folders. Run them in PowerShell with the following commands. These tests use a real model, so results can vary.
+
+```powershell
+$env:C3_TEST_LOCAL = "1"
+python -m pytest tests/integration/test_live_ollama.py -q
+Remove-Item Env:C3_TEST_LOCAL
+```
+
+### Read permissions
+
+Keep `ask_always` for unfamiliar projects. Approving a read for the session applies to that tool across the project. Every write still needs an individual review.
+
+For a trusted folder, the following optional settings in your **user** configuration allow directory listing and search without prompting. Search results can include file contents. Keep these user-wide settings off if you regularly open unfamiliar repositories.
+
+```toml
+permission_mode = "allow_list"
+read_allow_list = "directory_list, grep_search"
+```
+
+The other supported read tool is `file_read`. The `tiered` mode approves all three read tools. Project files cannot enable either mode.
 
 ### Project Memory
 

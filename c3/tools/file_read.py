@@ -53,7 +53,7 @@ class FileReadTool(BaseTool):
 
     @property
     def permission_level(self) -> PermissionLevel:
-        return PermissionLevel.REQUIRES_APPROVAL
+        return PermissionLevel.READ_ONLY
 
     def get_schema(self) -> dict[str, Any]:
         return {

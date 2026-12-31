@@ -19,18 +19,21 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from c3.core.errors import SecurityError
 from c3.core.events import EngineEvent, EventBus
-from c3.core.message import ToolCall
-from c3.permissions.manager import PermissionManager
 from c3.permissions.types import PermissionDecision
-from c3.tools.base import BaseTool
 from c3.tools.changes import prepare
 from c3.tools.paths import checked_path
-from c3.tools.registry import ToolRegistry
 from c3.tools.result import ToolResult
+
+if TYPE_CHECKING:
+    from c3.core.message import ToolCall
+    from c3.core.state import TurnState
+    from c3.permissions.manager import PermissionManager
+    from c3.tools.base import BaseTool
+    from c3.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -50,14 +53,16 @@ class ToolExecutionPipeline:
         event_bus: EventBus,
         project_root: Path | None = None,
         max_output_chars: int = 50_000,
+        timeout_seconds: float = 30.0,
     ) -> None:
         self._tools = tool_registry
         self._permissions = permission_manager
         self._events = event_bus
         self._project_root = project_root or Path.cwd()
         self._max_output_chars = max_output_chars
+        self._timeout = timeout_seconds
 
-    async def execute(self, tool_call: ToolCall) -> ToolResult:
+    async def execute(self, tool_call: ToolCall, *, turn: TurnState | None = None) -> ToolResult:
         """
         Execute a single tool call through all pipeline stages.
 
@@ -121,7 +126,7 @@ class ToolExecutionPipeline:
             review["_preview"] = change.diff
         decision = await self._permissions.check(tool, review)
 
-        if decision == PermissionDecision.DENY:
+        if decision == PermissionDecision.DENY or (turn and turn.interrupted):
             logger.info("Permission denied for tool '%s'", tool.name)
             self._events.emit(
                 EngineEvent.TOOL_PERMISSION_DENIED,
@@ -186,20 +191,21 @@ class ToolExecutionPipeline:
         self, tool: BaseTool, args: dict[str, Any]
     ) -> ToolResult:
         """Execute a tool with timeout protection."""
+        timeout = min(self._timeout, tool.timeout_seconds)
         try:
             result = await asyncio.wait_for(
                 tool.execute(**args),
-                timeout=tool.timeout_seconds,
+                timeout=timeout,
             )
             return result
         except TimeoutError:
             logger.error(
                 "Tool '%s' timed out after %.1fs",
                 tool.name,
-                tool.timeout_seconds,
+                timeout,
             )
             return ToolResult.fail(
-                error=f"Tool timed out after {tool.timeout_seconds:.1f}s",
+                error=f"Tool timed out after {timeout:.1f}s",
                 tool_name=tool.name,
             )
         except Exception as e:

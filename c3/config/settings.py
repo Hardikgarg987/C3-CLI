@@ -54,6 +54,8 @@ class C3Settings(BaseSettings):
     # ── Provider ─────────────────────────────────────────────
 
     debug_logging: bool = False
+    thinking: bool | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1)
     provider: str = Field(
         default=DEFAULT_PROVIDER,
         description="Active LLM provider (ollama | anthropic | openai_compat)",
@@ -133,6 +135,9 @@ class C3Settings(BaseSettings):
 
     # ── Permissions ──────────────────────────────────────────
 
+    read_allow_list: str = Field(
+        default="", description="Comma-separated read tools approved in allow_list mode"
+    )
     permission_mode: str = Field(
         default=DEFAULT_PERMISSION_MODE,
         description="Permission mode (ask_always | tiered | allow_list)",

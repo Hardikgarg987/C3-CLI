@@ -17,6 +17,7 @@ import sys
 import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 
@@ -25,16 +26,20 @@ from c3.cli.input_handler import InputType, get_help_text, parse_input
 from c3.cli.renderer import Renderer
 from c3.cli.theme import C3_THEME, GOODBYE_TEXT, LOGO, WELCOME_TEXT
 from c3.config.loader import load_settings
-from c3.config.settings import C3Settings
 from c3.context.manager import ContextManager
 from c3.context.project_memory import build_system_prompt, load_project_memory
 from c3.core.conversation import Conversation
 from c3.core.engine import AgentEngine
+from c3.core.errors import ProviderError
 from c3.core.events import EventBus
 from c3.permissions.manager import PermissionManager
 from c3.permissions.policy import PermissionPolicy
+from c3.providers.ollama import OllamaProvider
 from c3.providers.registry import create_provider
 from c3.tools.registry import create_default_registry
+
+if TYPE_CHECKING:
+    from c3.config.settings import C3Settings
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +110,9 @@ class C3App:
         tool_registry = create_default_registry()
 
         # Create permission system
-        policy = PermissionPolicy(mode=self._settings.permission_mode)
+        policy = PermissionPolicy(
+            mode=self._settings.permission_mode, read_allow_list=self._settings.read_allow_list
+        )
         permission_manager = PermissionManager(
             policy=policy,
             console=self._console,
@@ -195,6 +202,8 @@ class C3App:
                 self._interrupt_count = 1
             self._last_interrupt_time = now
 
+            if self._engine and self._engine.current_turn and self._interrupt_count == 1:
+                self._console.print("Stopping turn. If a permission prompt is open, enter n to finish.")
             if self._interrupt_count >= 3:
                 self._console.print("\n[dim]Force exiting...[/dim]")
                 sys.exit(130)
@@ -255,6 +264,8 @@ class C3App:
                     # Run the engine
                     await self._engine.run_turn(parsed.content)
 
+            except ProviderError as exc:
+                self._console.print(str(exc), style="error", markup=False)
             except EOFError:
                 break
             except KeyboardInterrupt:
@@ -291,6 +302,9 @@ class C3App:
                 conversation=self._engine.conversation,
                 provider=self._engine._provider,
             )
+            if not result.messages_removed:
+                self._console.print("No summary created. Conversation unchanged.")
+                return False
             self._console.print(
                 f"[success]✓ Compacted:[/success] "
                 f"{result.messages_removed} messages → 1 summary "
@@ -313,9 +327,13 @@ class C3App:
 
         elif command == "/model":
             if args:
-                self._console.print(
-                    "[warning]Changing models at runtime is not yet supported.[/warning]"
-                )
+                provider = self._engine._provider
+                if (len(args) == 1 and isinstance(provider, OllamaProvider)
+                        and await provider.select_local(args[0])):
+                    self._settings = self._settings.model_copy(update={"model": args[0]})
+                    self._console.print(f"Switched to {args[0]} for this session.", markup=False)
+                else:
+                    self._console.print("Choose an installed local model from ollama list. Model unchanged.")
             else:
                 self._console.print(
                     f"[info]Model:[/info] {self._settings.model} "
