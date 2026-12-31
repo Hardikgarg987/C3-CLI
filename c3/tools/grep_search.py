@@ -22,6 +22,7 @@ from typing import Any
 from c3.permissions.types import PermissionLevel
 from c3.tools.base import BaseTool
 from c3.tools.file_utils import is_text_file, should_ignore_dir
+from c3.tools.paths import excluded
 from c3.tools.result import ToolResult
 
 logger = logging.getLogger(__name__)
@@ -264,7 +265,7 @@ class GrepSearchTool(BaseTool):
         Yields Path objects for all non-ignored entries.
         """
         try:
-            children = sorted(dir_path.iterdir(), key=lambda p: p.name.lower())
+            children = sorted((p for p in dir_path.iterdir() if not excluded(p)), key=lambda p: p.name.lower())
         except (PermissionError, OSError):
             return
 

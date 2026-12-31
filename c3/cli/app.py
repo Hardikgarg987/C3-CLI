@@ -15,6 +15,7 @@ import logging
 import signal
 import sys
 import time
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from rich.console import Console
@@ -59,6 +60,7 @@ class C3App:
         # Interrupt handling
         self._interrupt_count = 0
         self._last_interrupt_time = 0.0
+        self._log_handler: logging.Handler | None = None
 
     async def run(self) -> None:
         """Main entry point — setup, welcome, then REPL loop."""
@@ -123,10 +125,15 @@ class C3App:
         )
 
         # Initialize conversation with system prompt
-        project_memory = load_project_memory(
-            self._project_root,
-            self._settings.project_memory_file,
-        )
+        project_memory = None
+        memory = load_project_memory(self._project_root, self._settings.project_memory_file)
+        if memory:
+            self._console.print("Project instructions found. Only include instructions you trust.")
+            try:
+                if input("Include project instructions in this session? [y/N] ").strip().lower() in {"y", "yes"}:
+                    project_memory = memory
+            except (EOFError, KeyboardInterrupt):
+                pass
         system_prompt = build_system_prompt(
             project_memory=project_memory,
             project_root=self._project_root,
@@ -151,21 +158,25 @@ class C3App:
         """Configure logging based on settings."""
         assert self._settings is not None
 
+        root_logger = logging.getLogger("c3")
+        root_logger.propagate = False
+        if not self._settings.debug_logging:
+            self._log_handler = logging.NullHandler()
+            root_logger.addHandler(self._log_handler)
+            return
+
+        class MetadataOnly(logging.Formatter):
+            def format(self, record: logging.LogRecord) -> str:
+                return f"{self.formatTime(record)} {record.levelname} {record.name}:{record.lineno}"
+
         log_dir = self._settings.log_dir
         log_dir.mkdir(parents=True, exist_ok=True)
-
-        # File handler for detailed logs
-        log_file = log_dir / "c3.log"
-        file_handler = logging.FileHandler(log_file, encoding="utf-8")
-        file_handler.setLevel(logging.DEBUG)
-        file_handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-        )
-
-        # Configure root logger
-        root_logger = logging.getLogger("c3")
+        handler = RotatingFileHandler(log_dir / "c3.log", maxBytes=512_000,
+                                      backupCount=2, encoding="utf-8")
+        handler.setFormatter(MetadataOnly())
         root_logger.setLevel(logging.DEBUG)
-        root_logger.addHandler(file_handler)
+        self._log_handler = handler
+        root_logger.addHandler(handler)
 
     def _setup_interrupt_handler(self) -> None:
         """
@@ -330,3 +341,6 @@ class C3App:
             await self._engine._provider.close()
 
         logger.info("C3 shutdown complete")
+        if self._log_handler:
+            logging.getLogger("c3").removeHandler(self._log_handler)
+            self._log_handler.close()

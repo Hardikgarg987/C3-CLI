@@ -27,6 +27,8 @@ from c3.core.message import ToolCall
 from c3.permissions.manager import PermissionManager
 from c3.permissions.types import PermissionDecision
 from c3.tools.base import BaseTool
+from c3.tools.changes import prepare
+from c3.tools.paths import checked_path
 from c3.tools.registry import ToolRegistry
 from c3.tools.result import ToolResult
 
@@ -91,7 +93,11 @@ class ToolExecutionPipeline:
 
         try:
             sanitized_args = self._sanitize_args(tool, tool_call.arguments)
-        except SecurityError as e:
+            change = None
+            if tool.name in {"file_write", "file_edit"}:
+                change = prepare(Path(sanitized_args["file_path"]), sanitized_args,
+                                 edit=tool.name == "file_edit", root=self._project_root)
+        except (SecurityError, OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             logger.error("Security violation in tool '%s': %s", tool_call.name, e)
             return ToolResult.fail(
                 error=f"Security error: {e}",
@@ -110,7 +116,10 @@ class ToolExecutionPipeline:
             },
         )
 
-        decision = await self._permissions.check(tool, sanitized_args)
+        review = dict(sanitized_args)
+        if change:
+            review["_preview"] = change.diff
+        decision = await self._permissions.check(tool, review)
 
         if decision == PermissionDecision.DENY:
             logger.info("Permission denied for tool '%s'", tool.name)
@@ -130,7 +139,13 @@ class ToolExecutionPipeline:
             {"tool_name": tool.name, "arguments": sanitized_args},
         )
 
-        result = await self._execute_with_timeout(tool, sanitized_args)
+        try:
+            execution = self._sanitize_args(tool, sanitized_args)
+        except SecurityError as exc:
+            return ToolResult.fail(str(exc), tool_call_id=tool_call.id, tool_name=tool.name)
+        if change:
+            execution["_change"] = change
+        result = await self._execute_with_timeout(tool, execution)
         result.tool_call_id = tool_call.id
         result.tool_name = tool.name
 
@@ -156,33 +171,15 @@ class ToolExecutionPipeline:
     # ── Pipeline Stages (Internal) ───────────────────────────
 
     def _sanitize_args(self, tool: BaseTool, args: dict[str, Any]) -> dict[str, Any]:
-        """
-        Sanitize tool arguments for security.
-
-        Currently handles:
-        - Path traversal prevention (file_path must stay within project root)
-        """
-        sanitized = dict(args)
-
-        if "file_path" in sanitized:
-            raw_path = sanitized["file_path"]
-            resolved = Path(raw_path).resolve()
-
-            # Check for path traversal
-            project_root = self._project_root.resolve()
-            try:
-                resolved.relative_to(project_root)
-            except ValueError:
-                # Path is outside project root — could be intentional
-                # Log a warning but allow it (user will see in permission prompt)
-                logger.warning(
-                    "Path '%s' is outside project root '%s'",
-                    resolved,
-                    project_root,
-                )
-
-            sanitized["file_path"] = str(resolved)
-
+        sanitized = {k: v for k, v in args.items() if not k.startswith("_")}
+        if tool.name in {"file_edit", "file_write", "file_read"}:
+            key = "file_path"
+        elif tool.name in {"grep_search", "directory_list"}:
+            key = "path"
+        else:
+            return sanitized
+        path = checked_path(self._project_root, sanitized.get(key, "."))
+        sanitized[key] = str(path)
         return sanitized
 
     async def _execute_with_timeout(

@@ -12,6 +12,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from c3.core.errors import SecurityError
+from c3.tools.paths import checked_path
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,7 +32,10 @@ def load_project_memory(
     Returns:
         The file contents as a string, or None if not found.
     """
-    memory_path = project_root / filename
+    try:
+        memory_path = checked_path(project_root, filename)
+    except SecurityError:
+        return None
 
     if not memory_path.exists():
         logger.debug("No project memory file found at %s", memory_path)

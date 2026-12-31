@@ -13,8 +13,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from c3.core.errors import SecurityError
 from c3.permissions.types import PermissionLevel
 from c3.tools.base import BaseTool
+from c3.tools.changes import prepare
 from c3.tools.result import ToolResult
 
 logger = logging.getLogger(__name__)
@@ -73,56 +75,14 @@ class FileWriteTool(BaseTool):
         return f"Create new file '{path}' ({size:,} bytes)"
 
     async def execute(self, **params: Any) -> ToolResult:
-        file_path_str: str = params["file_path"]
-        content: str = params["content"]
-
-        file_path = Path(file_path_str).resolve()
-
-        # ── Create parent directories ────────────────────────
-
         try:
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-        except PermissionError:
-            return ToolResult.fail(
-                error=f"Permission denied: cannot create directory '{file_path.parent}'",
-                tool_name=self.name,
+            change = params.get("_change") or prepare(
+                Path(params["file_path"]), params, edit=False
             )
-        except OSError as e:
-            return ToolResult.fail(
-                error=f"Cannot create directory '{file_path.parent}': {e}",
-                tool_name=self.name,
-            )
-
-        # ── Determine if creating or overwriting ─────────────
-
-        is_new = not file_path.exists()
-        action = "Created" if is_new else "Overwrote"
-
-        # ── Write the file ───────────────────────────────────
-
-        try:
-            file_path.write_text(content, encoding="utf-8")
-        except PermissionError:
-            return ToolResult.fail(
-                error=f"Permission denied: cannot write to '{file_path}'",
-                tool_name=self.name,
-            )
-        except OSError as e:
-            return ToolResult.fail(
-                error=f"Cannot write to '{file_path}': {e}",
-                tool_name=self.name,
-            )
-
-        # ── Report result ────────────────────────────────────
-
-        file_size = file_path.stat().st_size
-        line_count = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
-
-        output = (
-            f"{action} file: {file_path}\n"
-            f"Size: {file_size:,} bytes\n"
-            f"Lines: {line_count}"
-        )
-
-        logger.info("%s file: %s (%d bytes)", action, file_path, file_size)
+            change.apply()
+        except (ValueError, OSError, SecurityError) as exc:
+            return ToolResult.fail(error=str(exc), tool_name=self.name)
+        action = "Created" if change.before is None else "Overwrote"
+        lines = len(params["content"].splitlines())
+        output = f"{action} file: {change.path}\nSize: {len(change.after):,} bytes\nLines: {lines}"
         return ToolResult.ok(output=output, tool_name=self.name)
