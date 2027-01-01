@@ -30,13 +30,23 @@ class ParsedInput:
 # ── Slash Command Definitions ────────────────────────────────────
 
 COMMANDS: dict[str, str] = {
+    "/status": "Check the connection and current folder",
+    "/models": "List installed local models",
     "/help": "Show available commands",
     "/compact": "Manually trigger conversation compaction",
     "/clear": "Clear conversation history (keeps system prompt)",
-    "/model": "Show the model or switch with /model NAME (installed local models only)",
+    "/model": "Switch with /model NAME or /model 1 after /models",
     "/context": "Show context window usage",
     "/quit": "Exit C3",
-    "/exit": "Exit C3",
+}
+
+ALIASES = {
+    "/?": "/help",
+    "/h": "/help",
+    "/m": "/model",
+    "/s": "/status",
+    "/q": "/quit",
+    "/exit": "/quit",
 }
 
 
@@ -57,6 +67,7 @@ def parse_input(raw: str) -> ParsedInput:
     if stripped.startswith("/"):
         parts = stripped.split(maxsplit=1)
         command = parts[0].lower()
+        command = ALIASES.get(command, command)
         args = parts[1].split() if len(parts) > 1 else []
         return ParsedInput(input_type=InputType.COMMAND, content=command, args=args)
 
@@ -69,5 +80,9 @@ def get_help_text() -> str:
     for cmd, desc in COMMANDS.items():
         lines.append(f"  [key]{cmd:<12}[/key] [dim]{desc}[/dim]")
     lines.append("")
-    lines.append("[dim]Type any other text to chat with the AI.[/dim]")
+    lines.append(
+        "[brand.secondary]/?[/] help   [brand.secondary]/m[/] model   "
+        "[brand.secondary]/s[/] status   [brand.secondary]/q[/] quit"
+    )
+    lines.append("[dim]Ctrl+C stops a turn. Press Enter to decline a file request.[/dim]")
     return "\n".join(lines)

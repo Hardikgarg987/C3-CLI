@@ -21,10 +21,10 @@ from typing import TYPE_CHECKING
 
 from rich.console import Console
 
-from c3 import __version__
 from c3.cli.input_handler import InputType, get_help_text, parse_input
 from c3.cli.renderer import Renderer
-from c3.cli.theme import C3_THEME, GOODBYE_TEXT, LOGO, WELCOME_TEXT
+from c3.cli.session import Connection, inspect_provider, model_list, session_panel
+from c3.cli.theme import C3_THEME, GOODBYE_TEXT
 from c3.config.loader import load_settings
 from c3.context.manager import ContextManager
 from c3.context.project_memory import build_system_prompt, load_project_memory
@@ -55,6 +55,8 @@ class C3App:
     def __init__(self) -> None:
         self._console = Console(theme=C3_THEME)
         self._project_root = Path.cwd()
+        self._connection: Connection | None = None
+        self._listed: tuple[str, ...] = ()
 
         # These are initialized in _setup()
         self._settings: C3Settings | None = None
@@ -71,7 +73,6 @@ class C3App:
         """Main entry point — setup, welcome, then REPL loop."""
         try:
             await self._setup()
-            self._show_welcome()
             await self._repl_loop()
         except KeyboardInterrupt:
             pass
@@ -95,18 +96,12 @@ class C3App:
         provider = create_provider(self._settings)
 
         # Health check
-        self._console.print("[dim]Connecting to LLM...[/dim]", end=" ")
-        is_healthy = await provider.health_check()
-        if is_healthy:
-            self._console.print("[success]✓[/success]")
-        else:
-            self._console.print("[warning]⚠ Model may not be available[/warning]")
-            self._console.print(
-                f"[dim]Make sure Ollama is running and '{self._settings.model}' "
-                f"is pulled: ollama pull {self._settings.model}[/dim]"
-            )
+        with self._console.status("Checking model availability…", spinner="dots"):
+            self._connection = await inspect_provider(provider)
+        self._show_welcome()
+        if self._connection.ready:
+            self._console.print("Try  Explain the structure of this folder.", style="dim")
 
-        # Create tool registry
         tool_registry = create_default_registry()
 
         # Create permission system
@@ -135,9 +130,15 @@ class C3App:
         project_memory = None
         memory = load_project_memory(self._project_root, self._settings.project_memory_file)
         if memory:
-            self._console.print("Project instructions found. Only include instructions you trust.")
+            self._console.print(
+                f"Project instructions found in {self._settings.project_memory_file}. "
+                "Only include instructions you trust.",
+                markup=False,
+            )
             try:
-                if input("Include project instructions in this session? [y/N] ").strip().lower() in {"y", "yes"}:
+                if input(
+                    "Include project instructions in this session? [y/N] "
+                ).strip().lower() in {"y", "yes"}:
                     project_memory = memory
             except (EOFError, KeyboardInterrupt):
                 pass
@@ -178,8 +179,9 @@ class C3App:
 
         log_dir = self._settings.log_dir
         log_dir.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(log_dir / "c3.log", maxBytes=512_000,
-                                      backupCount=2, encoding="utf-8")
+        handler = RotatingFileHandler(
+            log_dir / "c3.log", maxBytes=512_000, backupCount=2, encoding="utf-8"
+        )
         handler.setFormatter(MetadataOnly())
         root_logger.setLevel(logging.DEBUG)
         self._log_handler = handler
@@ -203,7 +205,9 @@ class C3App:
             self._last_interrupt_time = now
 
             if self._engine and self._engine.current_turn and self._interrupt_count == 1:
-                self._console.print("Stopping turn. If a permission prompt is open, enter n to finish.")
+                self._console.print(
+                    "Stopping turn. If a permission prompt is open, enter n to finish."
+                )
             if self._interrupt_count >= 3:
                 self._console.print("\n[dim]Force exiting...[/dim]")
                 sys.exit(130)
@@ -223,15 +227,21 @@ class C3App:
         """Display the welcome banner."""
         assert self._settings is not None
 
-        self._console.print(LOGO, style="brand", highlight=False)
-        self._console.print(
-            WELCOME_TEXT.format(
-                version=__version__,
-                model=self._settings.model,
-                provider=self._settings.provider,
-            )
+        assert self._connection is not None
+        session_panel(
+            self._console,
+            self._project_root.name or str(self._project_root),
+            self._settings.model,
+            self._settings.provider,
+            self._settings.permission_mode,
+            self._connection,
         )
-        self._console.print()
+
+    async def _refresh(self) -> Connection:
+        assert self._engine is not None
+        with self._console.status("Checking model availability…"):
+            self._connection = await inspect_provider(self._engine._provider)
+        return self._connection
 
     # ── REPL Loop ────────────────────────────────────────────
 
@@ -243,9 +253,7 @@ class C3App:
         while True:
             try:
                 # Get user input
-                raw_input = await asyncio.get_event_loop().run_in_executor(
-                    None, self._get_input
-                )
+                raw_input = await asyncio.get_event_loop().run_in_executor(None, self._get_input)
 
                 # Parse input
                 parsed = parse_input(raw_input)
@@ -259,13 +267,25 @@ class C3App:
                         break
 
                 elif parsed.input_type == InputType.TEXT:
+                    if (
+                        self._connection
+                        and not self._connection.ready
+                        and not (await self._refresh()).ready
+                    ):
+                        self._show_welcome()
+                        self._console.print("Request not sent. Retry when ready.", style="warning")
+                        continue
                     # Reset interrupt count for new turns
                     self._interrupt_count = 0
                     # Run the engine
                     await self._engine.run_turn(parsed.content)
 
             except ProviderError as exc:
+                self._connection = Connection("Check connection", False)
                 self._console.print(str(exc), style="error", markup=False)
+                self._console.print(
+                    "Use /status to check the connection or /models to switch.", style="dim"
+                )
             except EOFError:
                 break
             except KeyboardInterrupt:
@@ -297,7 +317,7 @@ class C3App:
             self._console.print(get_help_text())
 
         elif command == "/compact":
-            self._console.print("[info]Triggering manual compaction...[/info]")
+            self._console.print("Summarizing earlier messages…", style="dim")
             result = await self._engine._context.compact(
                 conversation=self._engine.conversation,
                 provider=self._engine._provider,
@@ -313,7 +333,9 @@ class C3App:
 
         elif command == "/clear":
             self._engine.conversation.clear()
-            self._console.print("[info]Conversation cleared.[/info]")
+            self._console.print(
+                "Conversation cleared. Project instructions and permissions are unchanged."
+            )
 
         elif command == "/context":
             usage = self._engine._context.get_usage(self._engine.conversation)
@@ -325,25 +347,55 @@ class C3App:
                 f"{msg_count} messages"
             )
 
+        elif command == "/status":
+            await self._refresh()
+            self._show_welcome()
+            self._console.print(str(self._project_root), markup=False, highlight=False)
+
+        elif command == "/models":
+            state = await self._refresh()
+            self._listed = state.models
+            if self._listed:
+                model_list(self._console, self._listed, self._settings.model)
+            else:
+                self._show_welcome()
+                if state.ready:
+                    self._console.print("Model selection requires a local Ollama server.")
+
         elif command == "/model":
-            if args:
-                provider = self._engine._provider
-                if (len(args) == 1 and isinstance(provider, OllamaProvider)
-                        and await provider.select_local(args[0])):
-                    self._settings = self._settings.model_copy(update={"model": args[0]})
-                    self._console.print(f"Switched to {args[0]} for this session.", markup=False)
-                else:
-                    self._console.print("Choose an installed local model from ollama list. Model unchanged.")
+            if not args:
+                self._console.print(
+                    f"Model  {self._settings.model} via {self._settings.provider}", markup=False
+                )
+                return False
+            name = args[0]
+            if name.isascii() and name.isdigit():
+                index = int(name) if len(name) <= 6 else 0
+                if not 1 <= index <= len(self._listed):
+                    self._console.print("Run /models and choose a listed number.", style="warning")
+                    return False
+                name = self._listed[index - 1]
+            provider = self._engine._provider
+            if (
+                len(args) == 1
+                and isinstance(provider, OllamaProvider)
+                and await provider.select_local(name)
+            ):
+                self._settings = self._settings.model_copy(update={"model": name})
+                self._connection = Connection("Ready", True)
+                self._console.print(
+                    f"Switched to {name} for this session.", markup=False, style="success"
+                )
             else:
                 self._console.print(
-                    f"[info]Model:[/info] {self._settings.model} "
-                    f"via {self._settings.provider}"
+                    "Model unchanged. Use /models to check local availability.", style="warning"
                 )
 
         else:
             self._console.print(
-                f"[warning]Unknown command:[/warning] {command}\n"
-                f"[dim]Type /help for available commands.[/dim]"
+                f"Unknown command {command}. Type /help for commands.",
+                style="warning",
+                markup=False,
             )
 
         return False

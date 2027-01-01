@@ -20,7 +20,7 @@ from c3.cli.theme import C3_THEME
 from c3.core.events import EngineEvent, EventBus
 
 if TYPE_CHECKING:
-    from rich.live import Live
+    from rich.status import Status
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ class Renderer:
 
         # Streaming state
         self._streaming_text = ""
-        self._live: Live | None = None
+        self._waiting: Status | None = None
 
         # Subscribe to events
         self._subscribe()
@@ -65,19 +65,33 @@ class Renderer:
 
     # ── Streaming Handlers ───────────────────────────────────
 
+    def _stop_waiting(self) -> None:
+        if self._waiting:
+            self._waiting.stop()
+            self._waiting = None
+
     def _on_stream_start(self, _data: Any) -> None:
         """LLM started generating a response."""
         self._streaming_text = ""
+        self._stop_waiting()
+        if self._console.is_terminal:
+            self._waiting = self._console.status("Waiting for model  ·  Ctrl+C to stop")
+            self._waiting.start()
 
     def _on_stream_token(self, data: Any) -> None:
         """Received a streaming token from the LLM."""
         token = data.get("token", "") if data else ""
+        self._stop_waiting()
+        if token and not self._streaming_text:
+            self._console.print("C3", style="brand")
+        token = "".join(c for c in token if c.isprintable() or c in "\n\t")
         self._streaming_text += token
         # Print token directly for real-time streaming
         self._console.print(token, end="", highlight=False, markup=False, emoji=False)
 
     def _on_stream_end(self, data: Any) -> None:
         """LLM finished generating."""
+        self._stop_waiting()
         if self._streaming_text:
             # Print a newline after streaming
             self._console.print()
@@ -88,42 +102,36 @@ class Renderer:
     def _on_tool_start(self, data: Any) -> None:
         """A tool started executing."""
         tool_name = data.get("tool_name", "?") if data else "?"
-        self._console.print(
-            f"  [role.tool]⚡ {tool_name}[/role.tool] [dim]executing...[/dim]"
-        )
+        self._console.print(f"  Running {tool_name}…", style="dim", markup=False)
 
     def _on_tool_complete(self, data: Any) -> None:
         """A tool finished executing."""
         tool_name = data.get("tool_name", "?") if data else "?"
-        self._console.print(
-            f"  [success]✓ {tool_name}[/success] [dim]done[/dim]"
-        )
+        self._console.print(f"  Done  ·  {tool_name}", style="success", markup=False)
 
     def _on_tool_error(self, data: Any) -> None:
         """A tool encountered an error."""
         tool_name = data.get("tool_name", "?") if data else "?"
         error = data.get("error", "Unknown error") if data else "Unknown error"
         self._console.print(
-            f"  [error]✗ {tool_name}[/error] [dim]{escape(str(error))}[/dim]"
+            f"  [error]✗ {escape(str(tool_name))}[/error] [dim]{escape(str(error))}[/dim]"
         )
 
     def _on_tool_denied(self, data: Any) -> None:
         """User denied permission for a tool."""
         tool_name = data.get("tool_name", "?") if data else "?"
         if tool_name in {"file_write", "file_edit"}:
-            self._console.print("Write declined. That change was not applied. Turn stopped.", style="warning")
+            self._console.print(
+                "Write declined. That change was not applied. Turn stopped.", style="warning"
+            )
             return
-        self._console.print(
-            f"  [warning]⊘ {tool_name}[/warning] [dim]permission denied[/dim]"
-        )
+        self._console.print(f"  [warning]⊘ {tool_name}[/warning] [dim]permission denied[/dim]")
 
     # ── Context Management Handlers ──────────────────────────
 
     def _on_compaction_start(self, _data: Any) -> None:
         """Context compaction started."""
-        self._console.print(
-            "\n[info]📦 Compacting conversation history...[/info]"
-        )
+        self._console.print("\n[info]Summarizing earlier messages…[/info]")
 
     def _on_compaction_complete(self, data: Any) -> None:
         """Context compaction finished."""
@@ -133,14 +141,14 @@ class Renderer:
                 return
             savings = data.get("savings_pct", 0)
             self._console.print(
-                f"[success]✓ Compaction complete[/success] "
-                f"[dim]({savings:.1f}% savings)[/dim]\n"
+                f"[success]✓ Compaction complete[/success] [dim]({savings:.1f}% savings)[/dim]\n"
             )
 
     # ── Turn Lifecycle Handlers ──────────────────────────────
 
     def _on_turn_error(self, data: Any) -> None:
         """An error occurred during the turn."""
+        self._on_stream_end(None)
         if data:
             error = data.get("error", "Unknown error")
             retryable = data.get("retryable", False)
@@ -158,16 +166,16 @@ class Renderer:
 
     def _on_turn_complete(self, data: Any) -> None:
         """Turn finished — show stats."""
+        self._on_stream_end(None)
         if data:
             tool_calls = data.get("tool_calls", 0)
             elapsed = data.get("elapsed_seconds", 0)
             if tool_calls > 0:
-                self._console.print(
-                    f"\n[dim]── {tool_calls} tool call(s) · {elapsed:.1f}s ──[/dim]\n"
-                )
+                self._console.print(f"\n[dim]Tools used  {tool_calls}   ·   {elapsed:.1f}s[/dim]\n")
 
     def _on_interrupt(self, _data: Any) -> None:
         """User interrupted the turn."""
+        self._on_stream_end(None)
         self._console.print("\n[warning]⚠ Interrupted[/warning]")
 
     # ── Direct Rendering Methods ─────────────────────────────

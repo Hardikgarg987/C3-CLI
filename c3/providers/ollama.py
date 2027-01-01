@@ -10,6 +10,7 @@ Supports:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -52,6 +53,7 @@ class OllamaProvider(BaseProvider):
         api_key: str | None = None,
         max_output_tokens: int | None = None,
         thinking: bool | None = None,
+        temperature: float | None = None,
     ) -> None:
         self._model = model
         self._host = host.rstrip("/")
@@ -59,6 +61,7 @@ class OllamaProvider(BaseProvider):
         self._timeout = timeout
         self._max_output_tokens = max_output_tokens
         self._thinking = thinking
+        self._temperature = temperature
         headers = {}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -66,7 +69,7 @@ class OllamaProvider(BaseProvider):
             base_url=self._host,
             headers=headers,
             timeout=httpx.Timeout(self._timeout, connect=10.0),
-            trust_env=httpx.URL(self._host).host not in {'localhost', '127.0.0.1', '::1'},
+            trust_env=httpx.URL(self._host).host not in {"localhost", "127.0.0.1", "::1"},
         )
 
     # ── BaseProvider Implementation ──────────────────────────
@@ -117,24 +120,32 @@ class OllamaProvider(BaseProvider):
     def model_name(self) -> str:
         return self._model
 
+    @property
+    def is_local(self) -> bool:
+        return self._client.base_url.host in {"localhost", "127.0.0.1", "::1"}
+
     async def installed_models(self) -> list[str]:
         """List available local models without pulling weights or changing hosts."""
         response = await self._client.get("/api/tags")
         if response.status_code != 200:
-            return []
-        return [entry["name"] for entry in response.json()["models"]
-                if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-                and not entry.get("remote_host") and not entry.get("remote_model")
-                and not entry["name"].endswith(("-cloud", ":cloud"))]
+            response.raise_for_status()
+        return [
+            entry["name"]
+            for entry in response.json()["models"]
+            if isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and not entry.get("remote_host")
+            and not entry.get("remote_model")
+            and not entry["name"].endswith(("-cloud", ":cloud"))
+        ]
 
     async def select_local(self, model: str) -> bool:
-        url = self._client.base_url
-        if (url.host not in {"localhost", "127.0.0.1", "::1"}
-                or not model or model.lower().endswith(("-cloud", ":cloud"))):
+        if not self.is_local or not model or model.lower().endswith(("-cloud", ":cloud")):
             return False
         try:
-            models = await self.installed_models()
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            async with asyncio.timeout(5):
+                models = await self.installed_models()
+        except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
             return False
         if model not in models and f"{model}:latest" not in models:
             return False
@@ -153,7 +164,8 @@ class OllamaProvider(BaseProvider):
 
                 # Ollama model names can include tags (e.g., "qwen2.5-coder:latest")
                 model_found = any(
-                    model_name in {self._model, self._model + ':latest'} for model_name in available_models
+                    model_name in {self._model, self._model + ":latest"}
+                    for model_name in available_models
                 )
 
                 if model_found:
@@ -200,6 +212,8 @@ class OllamaProvider(BaseProvider):
             },
         }
 
+        if self._temperature is not None:
+            payload["options"]["temperature"] = self._temperature
         if self._thinking is not None:
             payload["think"] = self._thinking
         if self._max_output_tokens is not None:
@@ -269,7 +283,9 @@ class OllamaProvider(BaseProvider):
                 delay = float(retry) if retry.isdecimal() and len(retry) <= 4 else None
                 raise ProviderRateLimitError("ollama", delay)
             if response.status_code in {502, 503, 504}:
-                raise ProviderConnectionError("ollama", self._host, "Server temporarily unavailable")
+                raise ProviderConnectionError(
+                    "ollama", self._host, "Server temporarily unavailable"
+                )
             if response.status_code != 200:
                 detail = f"HTTP {response.status_code}. Check model and tool support."
                 raise ProviderInvalidRequestError("ollama", detail)
@@ -296,7 +312,10 @@ class OllamaProvider(BaseProvider):
                 message = chunk.get("message", {})
                 content = message.get("content", "")
 
-                if not isinstance(content, str) or (message.get("tool_calls") is not None and not isinstance(message["tool_calls"], list)):
+                if not isinstance(content, str) or (
+                    message.get("tool_calls") is not None
+                    and not isinstance(message["tool_calls"], list)
+                ):
                     raise ProviderInvalidRequestError("ollama", "Invalid stream content")
                 if content:
                     accumulated_text += content
@@ -306,8 +325,11 @@ class OllamaProvider(BaseProvider):
                 if message.get("tool_calls"):
                     for tc_data in message["tool_calls"]:
                         func = tc_data.get("function") if isinstance(tc_data, dict) else None
-                        if (not isinstance(func, dict) or not isinstance(func.get("name"), str)
-                                or not isinstance(func.get("arguments", {}), dict)):
+                        if (
+                            not isinstance(func, dict)
+                            or not isinstance(func.get("name"), str)
+                            or not isinstance(func.get("arguments", {}), dict)
+                        ):
                             raise ProviderInvalidRequestError("ollama", "Malformed tool call")
                         tool_calls.append(
                             ToolCall.create(
@@ -319,7 +341,9 @@ class OllamaProvider(BaseProvider):
                 # Final chunk — extract usage stats
                 if chunk.get("done") is True:
                     if chunk.get("done_reason") == "length":
-                        raise ProviderInvalidRequestError("ollama", "Response cut short. Reduce the request size.")
+                        raise ProviderInvalidRequestError(
+                            "ollama", "Response cut short. Reduce the request size."
+                        )
                     finished = True
                     prompt_tokens = chunk.get("prompt_eval_count")
                     completion_tokens = chunk.get("eval_count")
