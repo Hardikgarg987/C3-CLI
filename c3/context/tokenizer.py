@@ -11,6 +11,7 @@ The compaction threshold has enough margin to tolerate estimation errors.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ def count_tokens(text: str) -> int:
     return max(1, len(text) // _CHARS_PER_TOKEN)
 
 
-def count_message_tokens(messages: list[dict]) -> int:
+def count_message_tokens(messages: list[dict[str, Any]]) -> int:
     """
     Estimate total tokens across a list of message dicts.
 

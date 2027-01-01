@@ -10,15 +10,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
-from c3.permissions.policy import PermissionPolicy
 from c3.permissions.types import PermissionDecision, PermissionLevel
-from c3.tools.base import BaseTool
+
+if TYPE_CHECKING:
+    from c3.permissions.policy import PermissionPolicy
+    from c3.tools.base import BaseTool
 
 logger = logging.getLogger(__name__)
 

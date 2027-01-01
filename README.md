@@ -120,6 +120,18 @@ At startup, choose whether to include these instructions. Approved instructions 
 - File logging is off by default. Set `C3_DEBUG_LOGGING=true` for rotating diagnostic metadata under the user log directory. Existing logs from earlier versions are left in place.
 - These checks protect against accidental access. They do not isolate a running process from concurrent filesystem changes. Avoid running C3 in a directory controlled by another process or user.
 
+### Development checks
+
+With Python 3.11 or newer and uv installed, run the following from the repository root. Replace 3.11 with 3.12 or 3.13 to check another supported interpreter.
+
+```shell
+python scripts/check.py 3.11
+```
+
+This creates disposable environments, installs the locked development dependencies, runs Ruff, strict mypy and pytest with a 70% coverage requirement, then builds a source distribution and wheel. It installs the wheel outside the checkout, verifies dependencies and checks both CLI entry points with `--version`. Package downloads require network access. The live Ollama tests run separately.
+
+GitHub Actions runs the same checks on pull requests targeting main and pushes to main in public repositories. Private repositories skip the hosted job.
+
 ### License
 
 MIT

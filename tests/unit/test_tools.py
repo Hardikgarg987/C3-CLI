@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from c3.tools.file_edit import FileEditTool
 from c3.tools.file_read import FileReadTool
 from c3.tools.file_write import FileWriteTool
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.asyncio

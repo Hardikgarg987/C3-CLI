@@ -37,7 +37,7 @@ class C3Error(Exception):
         self,
         message: str,
         *,
-        context: dict | None = None,
+        context: dict[str, object] | None = None,
     ) -> None:
         super().__init__(message)
         self.context = context or {}

@@ -11,10 +11,12 @@ with tools. It provides:
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from c3.tools.base import BaseTool
 from c3.tools.result import ToolResult
+
+if TYPE_CHECKING:
+    from c3.tools.base import BaseTool
 
 logger = logging.getLogger(__name__)
 

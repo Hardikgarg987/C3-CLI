@@ -10,10 +10,13 @@ C3.md is the equivalent of Claude Code's CLAUDE.md:
 from __future__ import annotations
 
 import logging
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from c3.core.errors import SecurityError
 from c3.tools.paths import checked_path
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 

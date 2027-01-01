@@ -17,13 +17,16 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from c3.permissions.types import PermissionLevel
 from c3.tools.base import BaseTool
 from c3.tools.file_utils import is_text_file, should_ignore_dir
 from c3.tools.paths import excluded
 from c3.tools.result import ToolResult
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +261,7 @@ class GrepSearchTool(BaseTool):
 
         return files
 
-    def _walk_dir(self, dir_path: Path):
+    def _walk_dir(self, dir_path: Path) -> Iterator[Path]:
         """
         Walk directory tree, skipping ignored directories.
 
@@ -279,7 +282,7 @@ class GrepSearchTool(BaseTool):
     def _search_file(
         self,
         file_path: Path,
-        pattern: re.Pattern,
+        pattern: re.Pattern[str],
         context_lines: int,
         remaining: int,
     ) -> _FileMatches | None:
@@ -377,7 +380,7 @@ class GrepSearchTool(BaseTool):
 
 class _ContextLine:
     """A single line of context around a match."""
-    __slots__ = ("line_num", "content", "is_match")
+    __slots__ = ("content", "is_match", "line_num")
 
     def __init__(self, line_num: int, content: str, is_match: bool) -> None:
         self.line_num = line_num
@@ -387,7 +390,7 @@ class _ContextLine:
 
 class _Match:
     """A single pattern match within a file."""
-    __slots__ = ("line_num", "content", "context")
+    __slots__ = ("content", "context", "line_num")
 
     def __init__(
         self, line_num: int, content: str, context: list[_ContextLine]
@@ -399,7 +402,7 @@ class _Match:
 
 class _FileMatches:
     """All matches within a single file."""
-    __slots__ = ("file_path", "matches", "match_count")
+    __slots__ = ("file_path", "match_count", "matches")
 
     def __init__(
         self, file_path: Path, matches: list[_Match], match_count: int

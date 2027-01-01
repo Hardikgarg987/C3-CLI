@@ -13,10 +13,12 @@ Design:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from c3.permissions.types import PermissionLevel
-from c3.tools.result import ToolResult
+
+if TYPE_CHECKING:
+    from c3.tools.result import ToolResult
 
 
 class BaseTool(ABC):

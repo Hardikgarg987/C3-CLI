@@ -240,3 +240,13 @@ async def test_startup_trust(project, monkeypatch, answer):
     assert all("authorization" not in r.headers for r in requests)
     assert requests[-1].url.path == "/api/chat"
     assert (b"fixture-instructions" in requests[-1].content) == (answer == "y")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows reserved device names")
+@pytest.mark.parametrize("name", ["CON", "aux.txt", "nested/LPT1.py"])
+def test_reserved_windows_names(project, name):
+    from c3.core.errors import SecurityError
+    from c3.tools.paths import checked_path
+
+    with pytest.raises(SecurityError):
+        checked_path(project, name)

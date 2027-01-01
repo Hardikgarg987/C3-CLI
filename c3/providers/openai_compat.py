@@ -10,11 +10,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from c3.core.errors import ProviderNotConfiguredError
-from c3.core.message import Message
 from c3.providers.base import BaseProvider, ProviderResponse, StreamCallback
 
 if TYPE_CHECKING:
     from c3.config.settings import C3Settings
+    from c3.core.message import Message
 
 
 class OpenAICompatProvider(BaseProvider):

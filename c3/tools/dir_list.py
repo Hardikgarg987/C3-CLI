@@ -279,7 +279,7 @@ class DirectoryListTool(BaseTool):
 class _DirEntry:
     """Internal data holder for a directory entry."""
 
-    __slots__ = ("rel_path", "is_dir", "size", "language")
+    __slots__ = ("is_dir", "language", "rel_path", "size")
 
     def __init__(
         self, rel_path: str, is_dir: bool, size: int, language: str

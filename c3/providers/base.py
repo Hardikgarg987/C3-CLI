@@ -12,9 +12,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from c3.core.message import Message, ToolCall
+if TYPE_CHECKING:
+    from c3.core.message import Message, ToolCall
 
 
 @dataclass
