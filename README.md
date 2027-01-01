@@ -2,15 +2,35 @@
 
 C3 is a terminal coding assistant in alpha. Ask questions about a project, search its files and review edits before they reach disk.
 
-### First session
+## Install C3
 
-Start Ollama and open a terminal in your C3 checkout with Python 3.11 or newer and an active virtual environment. The following example downloads a small model. Skip the pull if you already have a model with tool support.
+Use Python 3.11–3.13. Install the wheel from the C3 release files in a fresh virtual environment. From the folder containing the wheel, run the commands for your platform.
 
-```shell
-ollama pull qwen3:0.6b
-python -m pip install .
-c3 --version
+**Windows PowerShell**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .\c3-0.1.0-py3-none-any.whl
+.\.venv\Scripts\c3.exe --version
 ```
+
+**macOS and Linux**
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install ./c3-0.1.0-py3-none-any.whl
+.venv/bin/c3 --version
+```
+
+Expect `c3 0.1.0`. To use the short `c3` command from another folder, activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. You can also use the full path to the executable.
+
+**From a checkout** with an active environment, run `python -m pip install .` at the repository root. Always install from a local C3 wheel or this checkout. A package index entry named `c3` may belong to another project.
+
+To upgrade, install the new wheel in the same environment with `python -m pip install --upgrade ./NEW_WHEEL.whl`. To remove C3, run `python -m pip uninstall c3` there. Your Ollama models and user settings stay in place.
+
+## First session
+
+Install and start [Ollama](https://ollama.com/download). C3 does not bundle a model. If you need a small local model, run `ollama pull qwen3:0.6b` and wait for the download to finish. A local model requires no API key.
 
 Change to the folder you want to work in and run `c3`. Check the folder and permission mode on the welcome screen. If C3 finds project instructions, review the file before opting in.
 
@@ -137,6 +157,10 @@ This creates disposable environments, installs the locked development dependenci
 
 GitHub Actions runs the same checks on pull requests targeting main and pushes to main in public repositories. Private repositories skip the hosted job.
 
+### Release preparation
+
+See the [release guide](RELEASING.md) and [changelog](CHANGELOG.md).
+
 ### License
 
-MIT
+[MIT](LICENSE)

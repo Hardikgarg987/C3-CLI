@@ -87,3 +87,9 @@ omit = ["tests/*"]
 [tool.coverage.report]
 show_missing = true
 fail_under = 70
+
+[tool.hatch.build.targets.sdist]
+include = ["/c3", "/README.md", "/LICENSE", "/CHANGELOG.md", "/RELEASING.md", "/pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["c3"]

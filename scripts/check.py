@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ BIN = "Scripts" if os.name == "nt" else "bin"
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def check(version: str) -> None:
+def check(version: str, export: Path | None = None) -> None:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -54,6 +55,10 @@ def check(version: str) -> None:
             ).strip()
             if output != f"c3 {expected}":
                 raise RuntimeError(f"Unexpected version output {output!r}")
+        if export is not None:
+            (sdist,) = dist.glob("*.tar.gz")
+            for artifact in (wheel, sdist):
+                shutil.copyfile(artifact, export / artifact.name)
         print(f"Python {version} passed, including clean wheel installation")
 
 
