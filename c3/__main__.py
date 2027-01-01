@@ -8,6 +8,12 @@ import sys
 
 def main() -> None:
     """Main entry point — bootstraps and runs the CLI application."""
+    if sys.argv[1:] == ["--version"]:
+        from c3 import __version__
+
+        print(f"c3 {__version__}")
+        return
+
     # Reconfigure stdout/stderr to UTF-8 on Windows to avoid charmap encoding errors
     if sys.platform == "win32":
         try:

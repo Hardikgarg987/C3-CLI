@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from c3.config.settings import C3Settings
 from c3.context.compactor import CompactionResult, compact_conversation
 from c3.context.tokenizer import count_message_tokens
-from c3.core.conversation import Conversation
-from c3.providers.base import BaseProvider
+
+if TYPE_CHECKING:
+    from c3.config.settings import C3Settings
+    from c3.core.conversation import Conversation
+    from c3.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
 

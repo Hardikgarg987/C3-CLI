@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 if TYPE_CHECKING:
+    from c3.core.message import ToolCall
     from c3.tools.result import ToolResult
 
 from c3.core.errors import EngineStateError
-from c3.core.message import ToolCall
 
 
 class EngineState(Enum):
@@ -175,7 +175,7 @@ class TurnState:
         """Record an error that occurred during this turn."""
         self.errors.append(error)
 
-    def summary(self) -> dict:
+    def summary(self) -> dict[str, str | int | float]:
         """Turn summary for logging/events."""
         return {
             "turn_id": self.turn_id,

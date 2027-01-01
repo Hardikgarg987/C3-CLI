@@ -1,0 +1,36 @@
+name: C3 checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c3-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # Keep private repositories off hosted runners, including manual reruns.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install uv
+        run: python -m pip install uv==0.12.10
+      - name: Check code, test and verify the installed wheel
+        run: python scripts/check.py "${{ matrix.python }}"

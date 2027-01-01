@@ -13,7 +13,7 @@ Design:
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from c3.core.message import Message, MessageRole, ToolCall
 
@@ -76,7 +76,7 @@ class Conversation:
         """Get all messages (for sending to the LLM)."""
         return list(self._messages)
 
-    def get_messages_as_dicts(self) -> list[dict]:
+    def get_messages_as_dicts(self) -> list[dict[str, Any]]:
         """Get all messages serialized as dicts (for provider APIs)."""
         return [msg.to_dict() for msg in self._messages]
 
@@ -126,7 +126,7 @@ class Conversation:
 
     def summary(self) -> str:
         """Human-readable summary of the conversation state."""
-        role_counts = {}
+        role_counts: dict[str, int] = {}
         for msg in self._messages:
             role_counts[msg.role.value] = role_counts.get(msg.role.value, 0) + 1
         parts = [f"{role}={count}" for role, count in sorted(role_counts.items())]

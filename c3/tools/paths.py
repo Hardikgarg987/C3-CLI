@@ -47,6 +47,12 @@ def excluded(path: Path, *, project_config: bool = False) -> bool:
     )
 
 
+def _reserved(path: Path) -> bool:
+    # Python 3.11 and 3.12 only provide the pathlib implementation.
+    check = getattr(os.path, "isreserved", None)
+    return bool(check(path)) if check is not None else path.is_reserved()
+
+
 def checked_path(root: Path, raw: str, *, project_config: bool = False) -> Path:
     if not isinstance(raw, str) or not raw or "\x00" in raw:
         raise SecurityError("Invalid project path.")
@@ -63,7 +69,7 @@ def checked_path(root: Path, raw: str, *, project_config: bool = False) -> Path:
                 part == ".."
                 or (
                     os.name == "nt"
-                    and (":" in part or part.endswith((" ", ".")) or current.is_reserved())
+                    and (":" in part or part.endswith((" ", ".")) or _reserved(current))
                 )
                 or excluded(current, project_config=project_config)
             ):

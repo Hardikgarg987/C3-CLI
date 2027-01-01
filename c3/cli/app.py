@@ -275,7 +275,7 @@ class C3App:
     def _get_input(self) -> str:
         """Get user input with a styled prompt."""
         try:
-            return input("\n❯ ")
+            return input("\n> ")
         except (EOFError, KeyboardInterrupt):
             raise
 
