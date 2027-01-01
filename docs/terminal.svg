@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="498" viewBox="0 0 1040 498" role="img" aria-labelledby="title desc">
+  <title id="title">C3 terminal edit review</title>
+  <desc id="desc">Qwen3 proposes changing subtraction to addition in math_demo.py. The user can accept once or decline.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2="1">
+      <stop stop-color="#19192e"/><stop offset="1" stop-color="#0e1624"/>
+    </linearGradient>
+  </defs>
+  <rect width="1040" height="498" rx="20" fill="url(#base)"/>
+  <g font-family="Consolas,DejaVu Sans Mono,monospace" font-size="21" fill="#eef1ff">
+    <path d="M42 32l12 11-12 11m21 0h14" stroke="#b4a1ff" stroke-width="5" fill="none" stroke-linejoin="round"/>
+    <text x="96" y="51" font-weight="bold">C3</text>
+    <text x="151" y="51" fill="#a3afcb">/  math-demo</text>
+    <circle cx="757" cy="43" r="6" fill="#59deb0"/>
+    <text x="776" y="50" font-size="18" fill="#aebbd8">qwen3:0.6b · local</text>
+    <path d="M0 84H1040" stroke="#383951"/>
+    <text x="42" y="133" fill="#ad99ff" font-weight="bold">&gt;</text>
+    <text x="76" y="133">Fix the addition function in math_demo.py.</text>
+    <rect x="40" y="176" width="960" height="278" rx="10" fill="#101523" stroke="#99805b" stroke-width="1.5"/>
+    <rect x="64" y="158" width="192" height="32" fill="#15192a"/>
+    <text x="76" y="183" font-size="20" fill="#ffd495">Review change</text>
+    <text x="72" y="225" font-weight="bold">Edit  math_demo.py</text>
+    <text x="868" y="225" fill="#64edb1">+1</text><text x="934" y="225" fill="#ff93a7">-1</text>
+    <text x="72" y="265" fill="#7acddd">@@ -1,2 +1,2 @@</text>
+    <text x="98" y="299">def add(a, b):</text>
+    <rect x="58" y="310" width="923" height="34" rx="4" fill="#381f30"/>
+    <rect x="58" y="346" width="923" height="34" rx="4" fill="#112f30"/>
+    <g fill="#ffa3b3"><text x="72" y="334">-</text><text x="149" y="334">return a - b</text></g>
+    <g fill="#84edbc"><text x="72" y="370">+</text><text x="149" y="370">return a + b</text></g>
+    <text x="72" y="425" font-size="20"><tspan fill="#c4b2ff">[y]</tspan> Allow once    <tspan dx="25" fill="#c4b2ff">[N]</tspan> Decline</text>
+  </g>
+</svg>

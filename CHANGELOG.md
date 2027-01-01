@@ -23,3 +23,5 @@ Start Ollama with a tool-capable local model. Open a disposable project and run 
 ### Alpha limitations
 
 Model output varies. Review edits before approving them and keep a backup. C3 restricts file access but does not sandbox the process. Ollama is the supported provider. The other adapters are unfinished. Windows is the locally tested platform.
+
+[Setup and example](https://github.com/Hardikgarg987/C3-CLI#try-an-edit) · [Verify downloads](https://github.com/Hardikgarg987/C3-CLI/blob/v0.1.0/RELEASING.md#check-a-download)

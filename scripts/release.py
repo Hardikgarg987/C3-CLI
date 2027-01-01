@@ -58,6 +58,7 @@ def verify(directory: Path, version: str) -> None:
                 "README.md",
                 "CHANGELOG.md",
                 "RELEASING.md",
+                "docs/terminal.svg",
                 "LICENSE",
                 "PKG-INFO",
             }

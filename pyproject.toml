@@ -31,6 +31,11 @@ dependencies = [
     "pydantic-settings>=2.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/Hardikgarg987/C3-CLI"
+Issues = "https://github.com/Hardikgarg987/C3-CLI/issues"
+Changelog = "https://github.com/Hardikgarg987/C3-CLI/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
@@ -89,7 +94,7 @@ show_missing = true
 fail_under = 70
 
 [tool.hatch.build.targets.sdist]
-include = ["/c3", "/README.md", "/LICENSE", "/CHANGELOG.md", "/RELEASING.md", "/pyproject.toml"]
+include = ["/c3", "/README.md", "/LICENSE", "/CHANGELOG.md", "/RELEASING.md", "/docs/terminal.svg", "/pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["c3"]
