@@ -1,21 +1,24 @@
-## C3 — AI Coding Assistant for Your Terminal
+# C3
 
-C3 is an alpha-stage AI coding assistant for the terminal.
-It runs in your shell, understands your codebase, and helps you code faster through
-an LLM-powered agentic loop.
+C3 is a terminal coding assistant in alpha. Ask questions about a project, search its files and review edits before they reach disk.
 
-### Quick Start
+### First session
 
-```bash
-# 1. Install Ollama and pull a model
-ollama pull qwen2.5-coder
+Start Ollama and open a terminal in your C3 checkout with Python 3.11 or newer and an active virtual environment. The following example downloads a small model. Skip the pull if you already have a model with tool support.
 
-# 2. Install C3
-pip install -e .
-
-# 3. Run
-c3
+```shell
+ollama pull qwen3:0.6b
+python -m pip install .
+c3 --version
 ```
+
+Change to the folder you want to work in and run `c3`. Check the folder and permission mode on the welcome screen. If C3 finds project instructions, review the file before opting in.
+
+1. Type `/models` to see installed models, then `/m 1` to use the first one. Choose the number for your preferred model.
+2. Try asking **Explain the structure of this folder.** Review the requested access before allowing it.
+3. For an edit, review the file name and the lines marked with + and −. Type **y** to approve once. Press **Enter** or type **n** to decline. Only read tools offer **a** for the session.
+
+If the server is offline, start Ollama in another terminal and use `/s` to check again. Requests blocked during setup are never sent automatically. Use `c3 --help` for startup help without connecting to a model.
 
 ### Features (V1)
 
@@ -40,12 +43,14 @@ User Input → CLI → Engine (State Machine) → Provider (Ollama)
 
 | Command    | Description |
 |-----------|-------------|
-| `/help`    | Show available commands |
+| `/help` or `/?` | Show available commands |
 | `/compact` | Manually compact conversation |
 | `/clear`   | Clear conversation history |
 | `/context` | Show context window usage |
-| `/model`   | Show active model |
-| `/quit`    | Exit C3 |
+| `/status` or `/s` | Check availability, folder and permissions |
+| `/models` | List local models and their numbers |
+| `/model` or `/m` | Show the active model or switch by name or number |
+| `/quit` or `/q` | Exit C3 |
 
 ### Running a local session
 

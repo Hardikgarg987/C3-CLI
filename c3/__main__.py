@@ -2,17 +2,21 @@
 Entry point for `python -m c3` and the `c3` console script.
 """
 
+import argparse
 import asyncio
 import sys
 
 
 def main() -> None:
     """Main entry point — bootstraps and runs the CLI application."""
-    if sys.argv[1:] == ["--version"]:
-        from c3 import __version__
+    from c3 import __version__
 
-        print(f"c3 {__version__}")
-        return
+    parser = argparse.ArgumentParser(
+        prog="c3", description="Start a C3 coding session in the current folder.",
+        epilog="In a session, use /models to choose a model, /help for commands and /q to quit.",
+    )
+    parser.add_argument("--version", action="version", version=f"c3 {__version__}")
+    parser.parse_args()
 
     # Reconfigure stdout/stderr to UTF-8 on Windows to avoid charmap encoding errors
     if sys.platform == "win32":
@@ -36,7 +40,7 @@ def main() -> None:
         from rich.console import Console
 
         console = Console(stderr=True)
-        console.print(f"\n[bold red]Fatal error:[/] {e}")
+        console.print(f"Could not start C3. {e}", markup=False, style="bold red")
         console.print("[dim]Please report this issue.[/dim]")
         sys.exit(1)
 

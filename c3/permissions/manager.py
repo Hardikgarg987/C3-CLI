@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
@@ -60,7 +61,9 @@ class PermissionManager:
             PermissionDecision (ALLOW, DENY, or ALLOW_SESSION).
         """
         # Check policy first — maybe we don't need to ask
-        if tool.name not in {"file_write", "file_edit"} and not self._policy.should_ask(tool.name, tool.permission_level):
+        if tool.name not in {"file_write", "file_edit"} and not self._policy.should_ask(
+            tool.name, tool.permission_level
+        ):
             return PermissionDecision.ALLOW
 
         # We need to ask the user
@@ -85,40 +88,48 @@ class PermissionManager:
         - What it will do (human-readable description)
         - The options: [y]es, [n]o, [a]lways (for this session)
         """
-        # Build the description
-        action_desc = tool.describe_action(params)
-
-        # Determine border color based on permission level
-        border_style = {
-            PermissionLevel.READ_ONLY: "cyan",
-            PermissionLevel.REQUIRES_APPROVAL: "yellow",
-            PermissionLevel.DANGEROUS: "red",
-        }.get(tool.permission_level, "yellow")
-
-        # Build the prompt content
+        read_only = tool.permission_level == PermissionLevel.READ_ONLY
+        preview = params.get("_preview")
         content = Text()
-        content.append("Tool: ", style="bold")
-        content.append(tool.name, style="bold cyan")
-        content.append("\n")
-        content.append("Action: ", style="bold")
+
         def visible(value: str) -> str:
-            return "".join(c if c.isprintable() or c == "\n" else ascii(c)[1:-1] for c in value)
-        content.append(visible(action_desc), style="white")
-        if "_preview" in params:
-            content.append("\n\n" + visible(params["_preview"]))
-        read_only = tool.name in {"file_read", "directory_list", "grep_search"}
-        content.append("\n\n")
-        content.append("Allow? ", style="bold")
-        content.append("[y]es  [n]o" + ("  [a]lways (session)" if read_only else ""), style="dim")
+            return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in value)
 
-        panel = Panel(
-            content,
-            title="🔐 Permission Request",
-            border_style=border_style,
-            padding=(0, 1),
+        if isinstance(preview, str):
+            path = Path(params["file_path"])
+            display = path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path
+            verb = (
+                "Edit" if tool.name == "file_edit" else ("Replace" if path.exists() else "Create")
+            )
+            content.append(f"{verb}  {visible(str(display))}", "bold")
+            lines = preview.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            if lines[:2] == ["--- before", "+++ after"]:
+                lines = lines[2:]
+            added = sum(line.startswith("+") for line in lines)
+            removed = sum(line.startswith("-") for line in lines)
+            content.append(f"   +{added}", "bold green")
+            content.append(f"  -{removed}\n", "bold red")
+            for line in lines:
+                if not line:
+                    continue
+                style = {"+": "green", "-": "red", "@": "cyan"}.get(line[0], "")
+                content.append("\n" + visible(line), style)
+        else:
+            content.append(visible(tool.describe_action(params)))
+
+        content.append("\n\n[y] Allow once    [N] Decline", "bold")
+        if read_only:
+            content.append(f"\n[a] Allow {tool.name} for this session", "cyan")
+        self._console.print(
+            Panel(
+                content,
+                title="Review change" if preview else "Review access",
+                title_align="left",
+                border_style="cyan" if read_only else "yellow",
+                padding=(0, 1),
+                width=min(self._console.width, 96),
+            )
         )
-
-        self._console.print(panel)
 
         # Get user input — run in executor to avoid blocking the event loop
         decision = await asyncio.get_event_loop().run_in_executor(
@@ -141,11 +152,9 @@ class PermissionManager:
 
             if response in ("y", "yes"):
                 return PermissionDecision.ALLOW
-            elif response in ("n", "no"):
+            elif response in ("", "n", "no"):
                 return PermissionDecision.DENY
             elif read_only and response in ("a", "always"):
                 return PermissionDecision.ALLOW_SESSION
             else:
-                self._console.print(
-                    "  [dim]Please choose one of the displayed options.[/dim]"
-                )
+                self._console.print("  [dim]Please choose one of the displayed options.[/dim]")

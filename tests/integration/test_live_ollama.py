@@ -41,6 +41,7 @@ async def test_local_coding_turn(tmp_path, monkeypatch, approve):
         context_window=4096,
         thinking=False,
         max_output_tokens=256,
+        temperature=0.0,
     )
     decisions = []
     target = tmp_path / "math_demo.py"
@@ -78,8 +79,11 @@ async def test_local_coding_turn(tmp_path, monkeypatch, approve):
     engine.set_conversation(Conversation(system_prompt=build_system_prompt(project_root=tmp_path)))
     if approve:
         prompt = (
-            "Use the file_edit tool once with file_path='math_demo.py', target_content='a - b', "
-            "replacement_content='a + b' to fix addition. Then report the outcome. /no_think"
+            "The file math_demo.py contains exactly this code:\n"
+            f"{original}\n"
+            "Fix addition. Call file_edit exactly once with these three arguments: "
+            '{"file_path":"math_demo.py","target_content":"a - b","replacement_content":"a + b"}. '
+            "Then report the outcome. /no_think"
         )
     else:
         prompt = (

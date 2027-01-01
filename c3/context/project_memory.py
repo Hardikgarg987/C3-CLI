@@ -81,6 +81,8 @@ def build_system_prompt(
         "- When you need to create a new file, use the file_write tool.\n"
         "- When you need to edit an existing file, prefer file_edit (surgical replacement) "
         "over file_write (full overwrite).\n"
+        "- For file_edit supply all three strings: file_path, target_content (original text), "
+        "and replacement_content (new text). Never guess or omit the original text.\n"
         "- Always explain what you're about to do before calling a tool.\n"
         "- If you're unsure about something, ask the user for clarification.\n"
         "- After making changes, briefly summarize what you did.\n"
